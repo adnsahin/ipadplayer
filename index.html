@@ -594,6 +594,7 @@ video { width: 100%; height: 100%; background: #000; display: block; }
   function play(c) {
     if (c.seriesId) { openSeries(c); return; }
     state.playing = c;
+    resetRetry();
     $('nowName').textContent = c.name;
     $('btnVlc').style.display = '';
     $('msg').style.display = 'block';
@@ -660,8 +661,57 @@ video { width: 100%; height: 100%; background: #000; display: block; }
     store.set('pos', state.pos);
   });
   video.addEventListener('waiting', function () { $('msg').textContent = 'Arabelleğe alınıyor...'; $('msg').style.display = 'block'; });
+
+  /* ---------- canlı yayında kopunca yeniden bağlan ----------
+     IPTV sunucuları canlı akışı arada bir keser (parça gecikir, oturum yenilenir);
+     Safari o zaman durur kalır. Kopmayı fark edip aynı kanalı yeniden açıyoruz. */
+  var MAX_RETRY = 8;
+  var retry = { n: 0, timer: null, lastTime: -1, stuckSince: 0, playingSince: 0 };
+  function isLive(c) { return c && !c.ext && !c.seriesId; }
+  function reconnect(reason) {
+    var c = state.playing;
+    if (!isLive(c) || retry.timer) return;
+    if (retry.n >= MAX_RETRY) {
+      $('msg').textContent = 'Yayın tekrar tekrar koptu. Kanal kapalı olabilir; başka kanal deneyin ya da tekrar dokunun.';
+      $('msg').style.display = 'block';
+      return;
+    }
+    retry.n++;
+    $('msg').textContent = 'Bağlantı koptu, yeniden bağlanılıyor (' + retry.n + '/' + MAX_RETRY + ')...';
+    $('msg').style.display = 'block';
+    retry.timer = setTimeout(function () {
+      retry.timer = null;
+      if (state.playing !== c) return;          // bu arada kanal değişti
+      retry.lastTime = -1; retry.stuckSince = 0;
+      video.src = c.url;
+      video.load();
+      var pr = video.play();
+      if (pr && pr['catch']) pr['catch'](function () {});
+    }, Math.min(1000 * retry.n, 5000));
+  }
+  function resetRetry() {
+    clearTimeout(retry.timer);
+    retry.timer = null; retry.n = 0; retry.lastTime = -1; retry.stuckSince = 0; retry.playingSince = 0;
+  }
+  video.addEventListener('playing', function () { retry.playingSince = Date.now(); });
+  video.addEventListener('ended', function () { reconnect('ended'); });   // canlı yayın "bitmez"
+  // Bekçi: oynatılıyor görünüp 12 sn ilerlemiyorsa takılmıştır
+  setInterval(function () {
+    var c = state.playing;
+    if (!isLive(c) || retry.timer || video.paused && !video.ended && video.readyState > 0 && retry.n === 0) {
+      retry.stuckSince = 0;
+      return;
+    }
+    if (retry.playingSince && Date.now() - retry.playingSince > 30000 && retry.n) retry.n = 0;  // 30 sn sorunsuz: sayaç sıfır
+    var t = video.currentTime;
+    if (t !== retry.lastTime) { retry.lastTime = t; retry.stuckSince = Date.now(); return; }
+    if (retry.stuckSince && Date.now() - retry.stuckSince > 12000) reconnect('stuck');
+  }, 2000);
+
   video.addEventListener('error', function () {
     if (!state.playing) return;
+    // canlı kanal en az bir kez oynadıysa bu bir kopmadır, hata değil
+    if (isLive(state.playing) && (retry.playingSince || retry.n)) { reconnect('error'); return; }
     var c = state.playing, ts = /\.ts(\?|$)/.test(c.url);
     var badExt = c.ext && !/^(mp4|m4v|mov|m3u8)$/.test(c.ext);
     if (state.converted) {
