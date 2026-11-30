@@ -755,6 +755,7 @@ video { width: 100%; height: 100%; background: #000; display: block; }
     if (c.seriesId) { openSeries(c); return; }
     state.playing = c;
     resetRetry();
+    resetFrame(); frame.warned = false;
     $('nowName').textContent = c.name;
     $('nowSub').textContent = (state.series ? state.series.name + ' · ' : '') + c.group;
     var nl = $('nowLogo');
@@ -871,6 +872,51 @@ video { width: 100%; height: 100%; background: #000; display: block; }
     if (t !== retry.lastTime) { retry.lastTime = t; retry.stuckSince = Date.now(); return; }
     if (retry.stuckSince && Date.now() - retry.stuckSince > 12000) reconnect('stuck');
   }, 2000);
+
+  /* ---------- donmuş görüntü bekçisi ----------
+     Ses akarken görüntü takılı kalabiliyor (yayındaki kesinti sonrası çözücü takılır).
+     Safari'nin çözülen kare sayacı ilerlemiyorsa yayını yeniden açıyoruz; çok kare
+     düşüyorsa yayın bu iPad için ağırdır (ör. 1080p 50 kare), kullanıcıyı uyarıyoruz. */
+  var frame = { n: -1, d: 0, since: 0, dec: 0, drop: 0, warned: false };
+  function resetFrame() { frame.n = -1; frame.d = 0; frame.since = 0; frame.dec = 0; frame.drop = 0; }
+  function flash(text, ms) {
+    $('msg').textContent = text;
+    $('msg').style.display = 'block';
+    clearTimeout(flash.t);
+    flash.t = setTimeout(function () { if (!video.paused && video.readyState > 2) $('msg').style.display = 'none'; }, ms);
+  }
+  setInterval(function () {
+    var c = state.playing;
+    if (!c || retry.timer || video.paused || video.readyState < 3 || !video.videoWidth ||
+        typeof video.webkitDecodedFrameCount !== 'number') { resetFrame(); return; }
+    var n = video.webkitDecodedFrameCount, d = video.webkitDroppedFrameCount || 0;
+    if (frame.n < 0 || n !== frame.n) {
+      if (frame.n >= 0) { frame.dec += n - frame.n; frame.drop += Math.max(0, d - frame.d); }
+      frame.n = n; frame.d = d; frame.since = Date.now();
+      if (frame.dec + frame.drop > 300) {   // ~10 sn'lik pencere
+        if (!frame.warned && frame.drop / (frame.dec + frame.drop) > 0.2) {
+          frame.warned = true;
+          flash('Görüntü takılıyor: bu yayın (' + video.videoWidth + '×' + video.videoHeight + ') bu iPad için ağır olabilir. ' +
+            'Varsa kanalın HD veya SD sürümünü deneyin.', 8000);
+        }
+        frame.dec = frame.drop = 0;
+      }
+      return;
+    }
+    // kare sayısı 6 sn'dir artmıyor ama oynatma sürüyor: görüntü donmuş
+    if (frame.since && Date.now() - frame.since > 6000) {
+      resetFrame();
+      if (isLive(c)) reconnect('frozen');
+      else { try { video.currentTime = video.currentTime + 0.5; } catch (e) {} }   // filmde çözücüyü dürt
+    }
+  }, 2000);
+  // çözünürlüğü göster: hangi kanalın ağır olduğunu anlamak kolaylaşsın
+  video.addEventListener('loadedmetadata', function () {
+    var c = state.playing;
+    if (!c || !video.videoWidth) return;
+    $('nowSub').textContent = (state.series ? state.series.name + ' · ' : '') + c.group +
+      ' · ' + video.videoWidth + '×' + video.videoHeight;
+  });
 
   video.addEventListener('error', function () {
     if (!state.playing) return;
