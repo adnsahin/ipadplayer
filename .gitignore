@@ -1,2 +1,4 @@
 CNAME
 __pycache__/
+.surge/
+tv.apk
