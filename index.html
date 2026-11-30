@@ -9,7 +9,10 @@
 <title>IPTV Player</title>
 <script>
 // GitHub Pages yalnızca https sunar; http IPTV sunucuları için asıl adres http olanıdır
-if (location.hostname === 'adnsahin.github.io') location.replace('http://ipadplayer.surge.sh/');
+if (location.hostname === 'adnsahin.github.io' ||
+    (location.hostname === 'ipadplayer.surge.sh' && location.protocol === 'https:')) {
+  location.replace('http://ipadplayer.surge.sh/');
+}
 </script>
 <style>
 /* iOS 10 Safari uyumlu: yalnızca flexbox, CSS değişkeni yok */
