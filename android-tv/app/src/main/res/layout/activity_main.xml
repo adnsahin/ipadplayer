@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg"
@@ -8,57 +9,70 @@
     <!-- Sol menü -->
     <LinearLayout
         android:id="@+id/rail"
-        android:layout_width="176dp"
+        android:layout_width="150dp"
         android:layout_height="match_parent"
         android:background="@color/rail"
         android:orientation="vertical"
-        android:paddingStart="14dp"
-        android:paddingTop="24dp"
-        android:paddingEnd="14dp"
-        android:paddingBottom="18dp">
+        android:paddingStart="10dp"
+        android:paddingTop="20dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="14dp">
 
-        <TextView
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:layout_marginBottom="22dp"
-            android:text="@string/app_name"
-            android:textColor="@color/text"
-            android:textSize="22sp"
-            android:textStyle="bold" />
+            android:layout_marginStart="10dp"
+            android:layout_marginBottom="18dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="IPTV "
+                android:textColor="@color/text"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Player"
+                android:textColor="@color/accent"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+        </LinearLayout>
 
         <TextView android:id="@+id/navLive" style="@style/RailButton" android:text="📺  Canlı TV" />
         <TextView android:id="@+id/navVod" style="@style/RailButton" android:text="🎬  Filmler" />
         <TextView android:id="@+id/navSeries" style="@style/RailButton" android:text="🎞  Diziler" />
         <TextView android:id="@+id/navFav" style="@style/RailButton" android:text="★  Favoriler" />
+        <TextView android:id="@+id/navSearch" style="@style/RailButton" android:text="🔍  Ara" />
+        <TextView android:id="@+id/navSettings" style="@style/RailButton" android:text="⚙  Ayarlar" />
 
         <View
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1" />
 
-        <TextView android:id="@+id/navSettings" style="@style/RailButton" android:text="⚙  Hesap" />
-
         <TextView
-            android:id="@+id/accountInfo"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:layout_marginTop="6dp"
+            android:id="@+id/navAccount"
+            style="@style/RailButton"
+            android:background="@drawable/card_bg"
+            android:ellipsize="end"
             android:textColor="@color/muted"
-            android:textSize="12sp" />
+            android:textSize="13sp" />
     </LinearLayout>
 
     <!-- Kategoriler -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/catList"
-        android:layout_width="250dp"
+        android:layout_width="190dp"
         android:layout_height="match_parent"
         android:clipToPadding="false"
-        android:paddingStart="12dp"
-        android:paddingTop="22dp"
-        android:paddingEnd="12dp"
-        android:paddingBottom="22dp"
+        android:paddingStart="10dp"
+        android:paddingTop="20dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="20dp"
         android:scrollbars="none" />
 
     <View
@@ -72,9 +86,9 @@
         android:layout_height="match_parent"
         android:layout_weight="1"
         android:orientation="vertical"
-        android:paddingStart="24dp"
-        android:paddingTop="20dp"
-        android:paddingEnd="24dp">
+        android:paddingStart="18dp"
+        android:paddingTop="16dp"
+        android:paddingEnd="18dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -84,18 +98,28 @@
 
             <TextView
                 android:id="@+id/title"
-                android:layout_width="0dp"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
+                android:maxWidth="360dp"
                 android:singleLine="true"
+                android:ellipsize="end"
                 android:textColor="@color/text"
                 android:textSize="24sp"
                 android:textStyle="bold" />
 
+            <TextView
+                android:id="@+id/count"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:textColor="@color/muted"
+                android:textSize="13sp" />
+
             <EditText
                 android:id="@+id/search"
                 style="@style/Field"
-                android:layout_width="300dp"
+                android:layout_width="260dp"
                 android:layout_marginBottom="0dp"
                 android:hint="🔍  Ara..."
                 android:imeOptions="actionSearch"
@@ -112,13 +136,127 @@
             android:textSize="17sp"
             android:visibility="gone" />
 
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/itemList"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:layout_marginTop="14dp"
-            android:clipToPadding="false"
-            android:paddingBottom="30dp"
-            android:scrollbars="none" />
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/itemList"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:clipToPadding="false"
+                android:paddingBottom="30dp"
+                android:scrollbars="none" />
+
+            <!-- Canlı TV: seçili kanalın önizlemesi ve yayın akışı -->
+            <LinearLayout
+                android:id="@+id/preview"
+                android:layout_width="290dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="14dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <FrameLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="164dp"
+                    android:background="@drawable/preview_bg">
+
+                    <ImageView
+                        android:id="@+id/pvLogo"
+                        android:layout_width="140dp"
+                        android:layout_height="90dp"
+                        android:layout_gravity="center"
+                        android:scaleType="fitCenter" />
+
+                    <androidx.media3.ui.PlayerView
+                        android:id="@+id/pvPlayer"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:visibility="invisible"
+                        app:show_buffering="when_playing"
+                        app:use_controller="false" />
+                </FrameLayout>
+
+                <TextView
+                    android:id="@+id/pvName"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:ellipsize="end"
+                    android:singleLine="true"
+                    android:textColor="@color/text"
+                    android:textSize="19sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/pvNowLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/chip_accent"
+                    android:paddingStart="8dp"
+                    android:paddingTop="2dp"
+                    android:paddingEnd="8dp"
+                    android:paddingBottom="2dp"
+                    android:text="ŞİMDİ"
+                    android:textColor="@android:color/white"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/pvNow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:maxLines="2"
+                    android:ellipsize="end"
+                    android:textColor="@color/text"
+                    android:textSize="15sp" />
+
+                <ProgressBar
+                    android:id="@+id/pvProgress"
+                    style="@android:style/Widget.Material.ProgressBar.Horizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="4dp"
+                    android:layout_marginTop="6dp"
+                    android:max="100"
+                    android:progressTint="@color/accent" />
+
+                <TextView
+                    android:id="@+id/pvNowTime"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textColor="@color/muted"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/pvNext"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:maxLines="3"
+                    android:textColor="@color/muted"
+                    android:textSize="14sp" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+                <TextView
+                    android:id="@+id/pvHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="18dp"
+                    android:text="OK: önizle · tekrar OK: tam ekran\n☰ Menü tuşu: yayın akışı ve favori"
+                    android:textColor="@color/muted"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>

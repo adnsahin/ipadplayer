@@ -129,7 +129,7 @@ public final class Repo {
     // ------------------------------------------------------------------ önbellek
 
     private File cacheFile(String name) {
-        return new File(ctx.getFilesDir(), "cache_" + name + ".json");
+        return new File(ctx.getFilesDir(), "cache_" + acc.id + "_" + name + ".json");
     }
 
     private String cached(String name, boolean allowOld) {
@@ -151,7 +151,7 @@ public final class Repo {
 
     public void clearCache() {
         File[] fs = ctx.getFilesDir().listFiles();
-        if (fs != null) for (File f : fs) if (f.getName().startsWith("cache_")) f.delete();
+        if (fs != null) for (File f : fs) if (f.getName().startsWith("cache_" + acc.id + "_")) f.delete();
     }
 
     /** Önce taze önbellek, yoksa ağ; ağ hata verirse eski önbellek. */
@@ -221,6 +221,9 @@ public final class Repo {
             String g = names.get(s.optString("category_id"));
             it.group = g != null ? g : "Diğer";
             it.rating = s.optString("rating", "");
+            if (it.rating.isEmpty() || "null".equals(it.rating)) it.rating = "";
+            it.streamId = s.optString("stream_id");
+            it.added = s.optLong("added", s.optLong("last_modified", 0));
             if (mode == Item.LIVE) {
                 it.logo = s.optString("stream_icon");
                 it.url = livePath + s.optString("stream_id") + ".ts";   // Android'de TS daha akıcı
@@ -283,6 +286,126 @@ public final class Repo {
             if (c.all.isEmpty()) throw new Exception("Bu dizide bölüm bulunamadı.");
             return c;
         }, cb);
+    }
+
+    // ------------------------------------------------------------------ yayın akışı (EPG)
+
+    public static final class Prog {
+        public String title = "", desc = "";
+        public long start, end;   // ms
+
+        public boolean isNow() {
+            long t = System.currentTimeMillis();
+            return start <= t && t < end;
+        }
+
+        public int progress() {
+            long t = System.currentTimeMillis();
+            if (end <= start) return 0;
+            return (int) Math.max(0, Math.min(100, (t - start) * 100 / (end - start)));
+        }
+
+        public String time() {
+            return android.text.format.DateFormat.format("HH:mm", start) + " – " + android.text.format.DateFormat.format("HH:mm", end);
+        }
+    }
+
+    private static final Map<String, Object[]> EPG_CACHE = new java.util.HashMap<>();   // streamId -> {zaman, liste}
+
+    private static String b64(String s) {
+        if (s == null) return "";
+        try {
+            return new String(android.util.Base64.decode(s, android.util.Base64.DEFAULT), StandardCharsets.UTF_8).trim();
+        } catch (Exception e) {
+            return s;
+        }
+    }
+
+    private static List<Prog> parseEpg(String json) throws Exception {
+        JSONObject o = new JSONObject(json);
+        JSONArray a = o.optJSONArray("epg_listings");
+        List<Prog> out = new ArrayList<>();
+        if (a == null) return out;
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject e = a.getJSONObject(i);
+            Prog p = new Prog();
+            p.title = b64(e.optString("title"));
+            p.desc = b64(e.optString("description"));
+            p.start = e.optLong("start_timestamp") * 1000;
+            p.end = e.optLong("stop_timestamp", e.optLong("end_timestamp")) * 1000;
+            if (p.start > 0 && p.end > p.start) out.add(p);
+        }
+        java.util.Collections.sort(out, (x, y) -> Long.compare(x.start, y.start));
+        return out;
+    }
+
+    /** Şu anki ve sıradaki programlar (5 dk bellekte tutulur). */
+    public void shortEpg(Item ch, Cb<List<Prog>> cb) {
+        if (!acc.isXtream() || ch.streamId.isEmpty()) {
+            cb.ok(new ArrayList<>());
+            return;
+        }
+        Object[] hit = EPG_CACHE.get(ch.streamId);
+        if (hit != null && System.currentTimeMillis() - (Long) hit[0] < 5 * 60 * 1000) {
+            @SuppressWarnings("unchecked") List<Prog> l = (List<Prog>) hit[1];
+            cb.ok(l);
+            return;
+        }
+        run(() -> {
+            List<Prog> all = parseEpg(get(api("get_short_epg&stream_id=" + ch.streamId + "&limit=6")));
+            List<Prog> out = new ArrayList<>();
+            long t = System.currentTimeMillis();
+            for (Prog p : all) if (p.end > t) out.add(p);
+            EPG_CACHE.put(ch.streamId, new Object[]{System.currentTimeMillis(), out});
+            return out;
+        }, cb);
+    }
+
+    /** Günün tam yayın akışı. */
+    public void dayEpg(Item ch, Cb<List<Prog>> cb) {
+        if (!acc.isXtream() || ch.streamId.isEmpty()) {
+            cb.fail("Bu liste için yayın akışı yok.");
+            return;
+        }
+        run(() -> {
+            List<Prog> all = parseEpg(get(api("get_simple_data_table&stream_id=" + ch.streamId)));
+            List<Prog> out = new ArrayList<>();
+            long t = System.currentTimeMillis();
+            for (Prog p : all) if (p.end > t - 3 * 3600 * 1000L && p.start < t + 24 * 3600 * 1000L) out.add(p);
+            if (out.isEmpty()) throw new Exception("Bu kanal için yayın akışı bilgisi yok.");
+            return out;
+        }, cb);
+    }
+
+    // ------------------------------------------------------------------ film bilgisi
+
+    public static final class VodInfo {
+        public String plot = "", genre = "", year = "", duration = "", cast = "", director = "", backdrop = "", rating = "";
+    }
+
+    public void vodInfo(Item it, Cb<VodInfo> cb) {
+        run(() -> {
+            VodInfo v = new VodInfo();
+            if (!acc.isXtream() || it.streamId.isEmpty()) return v;
+            JSONObject o = new JSONObject(get(api("get_vod_info&vod_id=" + it.streamId)));
+            JSONObject i = o.optJSONObject("info");
+            if (i == null) return v;
+            v.plot = clean(i.optString("plot", i.optString("description")));
+            v.genre = clean(i.optString("genre"));
+            String rd = clean(i.optString("releasedate", i.optString("release_date")));
+            v.year = rd.length() >= 4 ? rd.substring(0, 4) : clean(i.optString("year"));
+            v.duration = clean(i.optString("duration"));
+            v.cast = clean(i.optString("cast", i.optString("actors")));
+            v.director = clean(i.optString("director"));
+            v.rating = clean(i.optString("rating"));
+            JSONArray bd = i.optJSONArray("backdrop_path");
+            if (bd != null && bd.length() > 0) v.backdrop = bd.optString(0);
+            return v;
+        }, cb);
+    }
+
+    private static String clean(String s) {
+        return s == null || "null".equals(s) ? "" : s.trim();
     }
 
     // ------------------------------------------------------------------ düz M3U

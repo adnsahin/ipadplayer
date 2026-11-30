@@ -16,7 +16,8 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="IPTV hesabı"
+            android:id="@+id/setupTitle"
+            android:text="Hesap ekle"
             android:textColor="@color/text"
             android:textSize="28sp"
             android:textStyle="bold" />
@@ -53,6 +54,12 @@
                 android:gravity="center"
                 android:text="M3U adresi" />
         </LinearLayout>
+
+        <EditText
+            android:id="@+id/accName"
+            style="@style/Field"
+            android:hint="Hesap adı (örn. Ev, Yedek)"
+            android:inputType="text" />
 
         <LinearLayout
             android:id="@+id/paneXt"

@@ -1,7 +1,7 @@
 package com.adnsahin.iptvtv;
 
 import android.app.Activity;
-import android.net.Uri;
+import android.app.AlertDialog;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -9,47 +9,49 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.ImageView;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.media3.common.C;
-import androidx.media3.common.MediaItem;
-import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
-import androidx.media3.datasource.DefaultHttpDataSource;
-import androidx.media3.exoplayer.DefaultLoadControl;
-import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
-import androidx.media3.extractor.DefaultExtractorsFactory;
-import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory;
+import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
+import androidx.media3.ui.TrackSelectionDialogBuilder;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
  * Tam ekran oynatıcı.
  * Canlı: yukarı/aşağı (veya CH+/CH-) kanal değiştirir, rakam tuşlarıyla kanal numarası girilir, OK bilgi gösterir.
  * Film/bölüm: oynatıcı kontrolleri, kaldığı yerden devam, bölüm bitince sıradaki.
+ * Menü tuşu: ses dili, altyazı, görüntü oranı, yayın akışı.
  */
 public class PlayerActivity extends Activity {
     private static final int MAX_RETRY = 10;
+    private static final int[] RESIZE = {AspectRatioFrameLayout.RESIZE_MODE_FIT,
+            AspectRatioFrameLayout.RESIZE_MODE_FILL, AspectRatioFrameLayout.RESIZE_MODE_ZOOM};
+    private static final String[] ASPECT = {"Sığdır", "Ekranı doldur", "Yakınlaştır"};
 
     private ExoPlayer player;
     private PlayerView view;
     private Store store;
+    private Repo repo;
     private List<Item> list;
     private int index;
     private Item current;
 
     private View banner;
-    private TextView bannerNum, bannerName, bannerSub, message;
+    private TextView bannerNum, bannerName, bannerSub, bannerEpg, message;
+    private ProgressBar bannerProgress;
     private ImageView bannerLogo;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private int retries;
-    private boolean everPlayed, triedHls;
+    private boolean everPlayed, triedOther;
     private long readySince;
     private final StringBuilder digits = new StringBuilder();
 
@@ -59,6 +61,8 @@ public class PlayerActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setContentView(R.layout.activity_player);
         store = new Store(this);
+        Store.Account acc = store.account();
+        if (acc != null) repo = new Repo(this, acc);
         list = Session.list;
         index = Session.index;
         if (list == null || list.isEmpty()) {
@@ -71,34 +75,16 @@ public class PlayerActivity extends Activity {
         bannerNum = findViewById(R.id.bannerNum);
         bannerName = findViewById(R.id.bannerName);
         bannerSub = findViewById(R.id.bannerSub);
+        bannerEpg = findViewById(R.id.bannerEpg);
+        bannerProgress = findViewById(R.id.bannerProgress);
         bannerLogo = findViewById(R.id.bannerLogo);
         message = findViewById(R.id.message);
 
-        DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
-                .setUserAgent(Repo.UA)
-                .setAllowCrossProtocolRedirects(true)
-                .setConnectTimeoutMs(15000)
-                .setReadTimeoutMs(30000);
-        // IPTV TS akışları için: anahtar kare beklemeden başla, erişim birimlerini kendin bul
-        DefaultExtractorsFactory extractors = new DefaultExtractorsFactory()
-                .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES
-                        | DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS);
-        // Takılmasın diye daha geniş tampon; yine de 2 sn dolunca oynatmaya başlar
-        DefaultLoadControl load = new DefaultLoadControl.Builder()
-                .setBufferDurationsMs(20000, 60000, 2000, 4000)
-                .setPrioritizeTimeOverSizeThresholds(true)
-                .build();
-        DefaultRenderersFactory renderers = new DefaultRenderersFactory(this)
-                .setEnableDecoderFallback(true)
-                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
-
-        player = new ExoPlayer.Builder(this, renderers)
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(http, extractors))
-                .setLoadControl(load)
-                .build();
+        player = PlayerFactory.create(this, store, false);
         player.addListener(listener);
         view.setPlayer(player);
         view.setKeepScreenOn(true);
+        view.setResizeMode(RESIZE[store.getInt(Store.ASPECT, 0)]);
         play(index);
     }
 
@@ -112,12 +98,12 @@ public class PlayerActivity extends Activity {
         current = list.get(index);
         retries = 0;
         everPlayed = false;
-        triedHls = false;
+        triedOther = false;
         readySince = 0;
         hideMessage();
         view.setUseController(!isLive());
         view.setControllerShowTimeoutMs(4000);
-        start(current.url);
+        start(isLive() ? PlayerFactory.liveUrl(store, current.url) : current.url);
         showBanner();
         if (isLive()) {
             store.addRecent(current.url);
@@ -132,15 +118,21 @@ public class PlayerActivity extends Activity {
     }
 
     private void start(String url) {
-        MediaItem.Builder mi = new MediaItem.Builder().setUri(Uri.parse(url));
-        if (url.contains(".m3u8")) mi.setMimeType(MimeTypes.APPLICATION_M3U8);
-        if (isLive()) {
-            // canlı yayında mümkün olan en canlı noktadan ama güvenli mesafeyle oynat
-            mi.setLiveConfiguration(new MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(8000).build());
-        }
-        player.setMediaItem(mi.build());
+        player.setMediaItem(PlayerFactory.mediaItem(url, isLive()));
         player.prepare();
         player.setPlayWhenReady(true);
+    }
+
+    /** TS ile HLS arasında geçiş (biri açılmazsa diğeri denenir). */
+    private String otherFormat(String url) {
+        if (url.endsWith(".ts")) return url.substring(0, url.length() - 3) + ".m3u8";
+        if (url.endsWith(".m3u8")) return url.substring(0, url.length() - 5) + ".ts";
+        return url;
+    }
+
+    private String liveUrlNow() {
+        String u = PlayerFactory.liveUrl(store, current.url);
+        return triedOther ? otherFormat(u) : u;
     }
 
     private final Player.Listener listener = new Player.Listener() {
@@ -154,7 +146,7 @@ public class PlayerActivity extends Activity {
                 if (isLive()) {
                     reconnect();   // canlı yayın "bitmez"; sunucu kesti
                 } else {
-                    store.savePosition(current.url, 0);
+                    store.savePosition(current.url, 0, 0);
                     if (current.kind == Item.EPISODE && index + 1 < list.size()) {
                         Toast.makeText(PlayerActivity.this, "Sıradaki bölüm", Toast.LENGTH_SHORT).show();
                         play(index + 1);
@@ -168,10 +160,10 @@ public class PlayerActivity extends Activity {
         @Override
         public void onPlayerError(PlaybackException e) {
             if (isLive()) {
-                // TS açılmadıysa aynı kanalı HLS (m3u8) ile dene
-                if (!everPlayed && !triedHls && current.url.endsWith(".ts")) {
-                    triedHls = true;
-                    start(current.url.substring(0, current.url.length() - 3) + ".m3u8");
+                // açılmadıysa aynı kanalı diğer biçimle (TS <-> HLS) dene
+                if (!everPlayed && !triedOther && current.url.matches(".*\\.(ts|m3u8)$")) {
+                    triedOther = true;
+                    start(liveUrlNow());
                     return;
                 }
                 if (everPlayed || retries < 2) {
@@ -211,7 +203,7 @@ public class PlayerActivity extends Activity {
         ui.postDelayed(() -> {
             if (current != item || isFinishing()) return;
             readySince = 0;
-            start(triedHls ? item.url.replace(".ts", ".m3u8") : item.url);
+            start(liveUrlNow());
         }, Math.min(1000L * retries, 5000L));
     }
 
@@ -223,9 +215,31 @@ public class PlayerActivity extends Activity {
         bannerName.setText(current.name);
         bannerSub.setText(current.group + (Session.title.isEmpty() || Session.title.equals(current.group) ? "" : "  ·  " + Session.title));
         Images.load(bannerLogo, current.logo, 180);
+        bannerEpg.setVisibility(View.GONE);
+        bannerProgress.setVisibility(View.GONE);
         banner.setVisibility(View.VISIBLE);
         ui.removeCallbacks(hideBanner);
-        ui.postDelayed(hideBanner, 4000);
+        ui.postDelayed(hideBanner, 5000);
+        if (isLive() && repo != null) {
+            final Item ch = current;
+            repo.shortEpg(ch, new Repo.Cb<List<Repo.Prog>>() {
+                @Override
+                public void ok(List<Repo.Prog> l) {
+                    if (ch != current || l.isEmpty()) return;
+                    Repo.Prog now = l.get(0);
+                    String txt = "▶ " + now.time() + "   " + now.title;
+                    if (l.size() > 1) txt += "\n   " + android.text.format.DateFormat.format("HH:mm", l.get(1).start) + "   " + l.get(1).title;
+                    bannerEpg.setText(txt);
+                    bannerEpg.setVisibility(View.VISIBLE);
+                    bannerProgress.setProgress(now.progress());
+                    bannerProgress.setVisibility(View.VISIBLE);
+                }
+
+                @Override
+                public void fail(String m) {
+                }
+            });
+        }
     }
 
     private final Runnable hideBanner = () -> banner.setVisibility(View.GONE);
@@ -239,12 +253,91 @@ public class PlayerActivity extends Activity {
         message.setVisibility(View.GONE);
     }
 
+    // ------------------------------------------------------------------ menü
+
+    private void showMenu() {
+        List<String> opts = new ArrayList<>();
+        final List<Runnable> acts = new ArrayList<>();
+        opts.add("🔊  Ses dili");
+        acts.add(() -> trackDialog(C.TRACK_TYPE_AUDIO, "Ses dili"));
+        opts.add("💬  Altyazı");
+        acts.add(() -> trackDialog(C.TRACK_TYPE_TEXT, "Altyazı"));
+        final int aspect = store.getInt(Store.ASPECT, 0);
+        opts.add("⛶  Görüntü oranı: " + ASPECT[aspect]);
+        acts.add(() -> {
+            int next = (aspect + 1) % 3;
+            store.setInt(Store.ASPECT, next);
+            view.setResizeMode(RESIZE[next]);
+            Toast.makeText(this, "Görüntü oranı: " + ASPECT[next], Toast.LENGTH_SHORT).show();
+        });
+        if (isLive()) {
+            opts.add("📋  Yayın akışı");
+            acts.add(this::dayEpg);
+            opts.add(store.isFav(current) ? "★  Favorilerden çıkar" : "☆  Favorilere ekle");
+            acts.add(() -> Toast.makeText(this, store.toggleFav(current) ? "★ Favorilere eklendi" : "Favorilerden çıkarıldı",
+                    Toast.LENGTH_SHORT).show());
+            opts.add("⟳  Kanalı yeniden başlat");
+            acts.add(() -> play(index));
+        }
+        new AlertDialog.Builder(this, MainActivity.DIALOG_THEME)
+                .setTitle(current.name)
+                .setItems(opts.toArray(new String[0]), (d, w) -> acts.get(w).run())
+                .show();
+    }
+
+    private void trackDialog(int type, String title) {
+        boolean has = false;
+        for (androidx.media3.common.Tracks.Group g : player.getCurrentTracks().getGroups()) if (g.getType() == type) has = true;
+        if (!has) {
+            Toast.makeText(this, type == C.TRACK_TYPE_TEXT ? "Bu yayında altyazı yok" : "Bu yayında tek ses dili var", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new TrackSelectionDialogBuilder(this, title, player, type)
+                .setTheme(MainActivity.DIALOG_THEME)
+                .setAllowAdaptiveSelections(false)
+                .setShowDisableOption(type == C.TRACK_TYPE_TEXT)
+                .build().show();
+    }
+
+    private void dayEpg() {
+        if (repo == null) return;
+        final Item ch = current;
+        repo.dayEpg(ch, new Repo.Cb<List<Repo.Prog>>() {
+            @Override
+            public void ok(List<Repo.Prog> l) {
+                String[] rows = new String[l.size()];
+                int now = 0;
+                for (int i = 0; i < l.size(); i++) {
+                    if (l.get(i).isNow()) now = i;
+                    rows[i] = (l.get(i).isNow() ? "▶ " : "    ") + android.text.format.DateFormat.format("HH:mm", l.get(i).start) + "   " + l.get(i).title;
+                }
+                AlertDialog d = new AlertDialog.Builder(PlayerActivity.this, MainActivity.DIALOG_THEME)
+                        .setTitle(ch.name + " · Yayın akışı")
+                        .setItems(rows, null)
+                        .setNegativeButton("Kapat", null)
+                        .create();
+                d.show();
+                final int sel = now;
+                d.getListView().post(() -> d.getListView().setSelection(sel));
+            }
+
+            @Override
+            public void fail(String m) {
+                Toast.makeText(PlayerActivity.this, m, Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
     // ------------------------------------------------------------------ kumanda
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
+        int k = e.getKeyCode();
+        if (e.getAction() == KeyEvent.ACTION_DOWN && (k == KeyEvent.KEYCODE_MENU || k == KeyEvent.KEYCODE_SETTINGS)) {
+            showMenu();
+            return true;
+        }
         if (isLive() && e.getAction() == KeyEvent.ACTION_DOWN) {
-            int k = e.getKeyCode();
             if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_CHANNEL_UP) {
                 play(index - 1 + (k == KeyEvent.KEYCODE_CHANNEL_UP ? 2 : 0));
                 return true;
@@ -254,7 +347,12 @@ public class PlayerActivity extends Activity {
                 return true;
             }
             if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_INFO) {
-                showBanner();
+                if (banner.getVisibility() == View.VISIBLE) showMenu();   // bilgi açıkken ikinci OK menüyü açar
+                else showBanner();
+                return true;
+            }
+            if (k == KeyEvent.KEYCODE_GUIDE) {
+                dayEpg();
                 return true;
             }
             if (k >= KeyEvent.KEYCODE_0 && k <= KeyEvent.KEYCODE_9) {
@@ -262,6 +360,8 @@ public class PlayerActivity extends Activity {
                 bannerNum.setText(digits);
                 bannerName.setText("Kanal numarası...");
                 bannerSub.setText("");
+                bannerEpg.setVisibility(View.GONE);
+                bannerProgress.setVisibility(View.GONE);
                 banner.setVisibility(View.VISIBLE);
                 ui.removeCallbacks(jumpToDigits);
                 ui.postDelayed(jumpToDigits, 1500);
@@ -290,8 +390,8 @@ public class PlayerActivity extends Activity {
     private void saveProgress() {
         if (player == null || current == null || isLive()) return;
         long pos = player.getCurrentPosition(), dur = player.getDuration();
-        if (dur != C.TIME_UNSET && dur > 0 && pos > dur - 60000) store.savePosition(current.url, 0);
-        else if (pos > 30000) store.savePosition(current.url, pos);
+        if (dur != C.TIME_UNSET && dur > 0 && pos > dur - 60000) store.savePosition(current.url, 0, 0);
+        else if (pos > 30000) store.savePosition(current.url, pos, dur == C.TIME_UNSET ? 0 : dur);
     }
 
     private final Runnable periodicSave = new Runnable() {
@@ -307,7 +407,7 @@ public class PlayerActivity extends Activity {
         super.onStart();
         ui.postDelayed(periodicSave, 15000);
         if (player != null && player.getPlaybackState() == Player.STATE_IDLE && current != null) {
-            start(current.url);   // arka plandan dönünce
+            start(isLive() ? liveUrlNow() : current.url);   // arka plandan dönünce
             long pos = isLive() ? 0 : store.position(current.url);
             if (pos > 0) player.seekTo(pos);
         }

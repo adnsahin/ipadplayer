@@ -10,7 +10,8 @@ import android.widget.TextView;
 public class SetupActivity extends Activity {
     private Store store;
     private boolean xt = true;
-    private EditText server, user, pass, m3u;
+    private EditText name, server, user, pass, m3u;
+    private String editId = "";
     private TextView tabXt, tabM3u, status, save;
     private View paneXt;
     private boolean busy;
@@ -20,6 +21,7 @@ public class SetupActivity extends Activity {
         super.onCreate(b);
         setContentView(R.layout.activity_setup);
         store = new Store(this);
+        name = findViewById(R.id.accName);
         server = findViewById(R.id.server);
         user = findViewById(R.id.user);
         pass = findViewById(R.id.pass);
@@ -30,8 +32,12 @@ public class SetupActivity extends Activity {
         save = findViewById(R.id.save);
         paneXt = findViewById(R.id.paneXt);
 
-        Store.Account a = store.account();
+        // "id" verilirse o hesap düzenlenir, yoksa yeni hesap eklenir
+        editId = getIntent().getStringExtra("id") != null ? getIntent().getStringExtra("id") : "";
+        Store.Account a = editId.isEmpty() ? null : store.account(editId);
+        ((TextView) findViewById(R.id.setupTitle)).setText(a != null ? "Hesabı düzenle" : "Hesap ekle");
         if (a != null) {
+            name.setText(a.name);
             server.setText(a.server);
             user.setText(a.user);
             pass.setText(a.pass);
@@ -41,6 +47,15 @@ public class SetupActivity extends Activity {
         tabXt.setOnClickListener(v -> setTab(true));
         tabM3u.setOnClickListener(v -> setTab(false));
         save.setOnClickListener(v -> save());
+        // klavyedeki "Bitti" son alandan doğrudan kaydeder
+        android.widget.TextView.OnEditorActionListener done = (v, id, ev) -> {
+            save();
+            return true;
+        };
+        pass.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        m3u.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        pass.setOnEditorActionListener(done);
+        m3u.setOnEditorActionListener(done);
         setTab(xt);
         (xt ? server : m3u).requestFocus();
     }
@@ -79,6 +94,8 @@ public class SetupActivity extends Activity {
                 a.m3u = u;
             }
         }
+        a.id = editId;
+        a.name = name.getText().toString().trim();
         final Store.Account acc = a;
         busy = true;
         status.setText("Bağlanılıyor...");

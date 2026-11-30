@@ -100,22 +100,46 @@ public final class Adapters {
     public static final class ItemAdapter extends RecyclerView.Adapter<ItemAdapter.H> {
         private final List<Item> data = new ArrayList<>();
         private final Store store;
-        private final OnPick onClick, onLong;
-        private boolean posters;
+        private final OnPick onClick, onLong, onFocus;
+        private boolean posters, ranked;
         private int posterW;
+        private String playingUrl;
 
-        public ItemAdapter(Store store, OnPick onClick, OnPick onLong) {
+        public ItemAdapter(Store store, OnPick onClick, OnPick onLong, OnPick onFocus) {
             this.store = store;
             this.onClick = onClick;
             this.onLong = onLong;
+            this.onFocus = onFocus;
         }
 
         public void set(List<Item> items, boolean posters, int posterW) {
+            set(items, posters, posterW, false);
+        }
+
+        /** ranked: ilk 10 afişe "#1, #2..." sıra rozeti (Popüler). */
+        public void set(List<Item> items, boolean posters, int posterW, boolean ranked) {
             data.clear();
             data.addAll(items);
             this.posters = posters;
             this.posterW = posterW;
+            this.ranked = ranked;
             notifyDataSetChanged();
+        }
+
+        /** Önizlemede oynayan kanalı vurgula. */
+        public void setPlaying(String url) {
+            // yalnızca değişen satırları yenile; tüm listeyi yenilemek kumanda odağını kaybettirir
+            String old = playingUrl;
+            playingUrl = url;
+            for (int i = 0; i < data.size(); i++) {
+                String u = data.get(i).url;
+                if (u.equals(old) || u.equals(url)) notifyItemChanged(i);
+            }
+        }
+
+        /** Favori/izleme durumlarını odağı koruyarak yenile. */
+        public void refresh() {
+            notifyItemRangeChanged(0, data.size());
         }
 
         public List<Item> items() {
@@ -154,17 +178,27 @@ public final class Adapters {
                 String badge = it.kind == Item.SERIES ? "DİZİ" : it.ext.isEmpty() ? "" : it.ext.toUpperCase();
                 h.badge.setText(badge);
                 h.badge.setVisibility(badge.isEmpty() ? View.GONE : View.VISIBLE);
-                h.sub.setText(it.rating.isEmpty() || "0".equals(it.rating) ? it.group : "★ " + it.rating + "  ·  " + it.group);
+                h.sub.setText(it.ratingValue() <= 0 ? it.group : "★ " + it.rating + "  ·  " + it.group);
+                h.rank.setVisibility(ranked && i < 10 ? View.VISIBLE : View.GONE);
+                h.rank.setText("#" + (i + 1));
+                long pos = it.url.isEmpty() ? 0 : store.position(it.url), dur = it.url.isEmpty() ? 0 : store.duration(it.url);
+                h.progress.setVisibility(pos > 0 && dur > 0 ? View.VISIBLE : View.GONE);
+                if (dur > 0) h.progress.setProgress((int) (pos * 100 / dur));
                 Images.load(h.logo, it.logo, Math.max(posterW, 200));
             } else {
                 h.num.setText(String.valueOf(i + 1));
                 h.sub.setText(it.group);
+                boolean on = it.url.equals(playingUrl);
+                h.live.setVisibility(on ? View.VISIBLE : View.GONE);
+                h.name.setTextColor(h.itemView.getResources().getColor(on ? R.color.accent : R.color.text, null));
                 Images.load(h.logo, it.logo, 168);
             }
         }
 
         final class H extends RecyclerView.ViewHolder {
-            final TextView name, sub, fav, num, badge;
+            final TextView name, sub, fav, num, badge, rank;
+            final View live;
+            final android.widget.ProgressBar progress;
             final ImageView logo;
 
             H(View v) {
@@ -175,6 +209,9 @@ public final class Adapters {
                 num = v.findViewById(R.id.num);
                 badge = v.findViewById(R.id.badge);
                 logo = v.findViewById(R.id.logo);
+                rank = v.findViewById(R.id.rank);
+                live = v.findViewById(R.id.live);
+                progress = v.findViewById(R.id.progress);
                 v.setOnClickListener(view -> {
                     if (getBindingAdapterPosition() >= 0) onClick.pick(getBindingAdapterPosition());
                 });
@@ -187,6 +224,7 @@ public final class Adapters {
                     float s = has ? (posters ? 1.06f : 1.015f) : 1f;
                     view.animate().scaleX(s).scaleY(s).setDuration(120).start();
                     view.setElevation(has ? 8f : 0f);
+                    if (has && getBindingAdapterPosition() >= 0) onFocus.pick(getBindingAdapterPosition());
                 });
             }
         }

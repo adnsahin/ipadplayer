@@ -15,7 +15,17 @@ public final class Item {
     public String ext = "";        // film/bölüm dosya uzantısı
     public String seriesId = "";
     public String rating = "";
+    public String streamId = "";   // Xtream kimliği (yayın akışı ve film bilgisi için)
+    public long added;             // eklenme zamanı (sn) — "Yeni eklenenler" sıralaması
     public String search = "";     // arama için küçük harfli, Türkçe karakterden arındırılmış ad
+
+    public float ratingValue() {
+        try {
+            return Float.parseFloat(rating);
+        } catch (Exception e) {
+            return 0f;
+        }
+    }
 
     /** Favori/kaldığı yer anahtarı: dizilerde URL yok, dizi kimliği kullanılır. */
     public String key() {
@@ -30,7 +40,7 @@ public final class Item {
         JSONObject o = new JSONObject();
         try {
             o.put("k", kind).put("n", name).put("l", logo).put("g", group)
-                    .put("u", url).put("e", ext).put("s", seriesId);
+                    .put("u", url).put("e", ext).put("s", seriesId).put("i", streamId).put("r", rating);
         } catch (JSONException ignored) {
         }
         return o;
@@ -45,6 +55,8 @@ public final class Item {
         it.url = o.optString("u");
         it.ext = o.optString("e");
         it.seriesId = o.optString("s");
+        it.streamId = o.optString("i");
+        it.rating = o.optString("r");
         it.search = fold(it.name);
         return it;
     }

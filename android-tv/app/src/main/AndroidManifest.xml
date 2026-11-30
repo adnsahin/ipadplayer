@@ -36,6 +36,16 @@
             android:theme="@style/PlayerTheme" />
 
         <activity
+            android:name=".DetailActivity"
+            android:exported="false"
+            android:screenOrientation="landscape" />
+
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="false"
+            android:screenOrientation="landscape" />
+
+        <activity
             android:name=".SetupActivity"
             android:exported="false"
             android:screenOrientation="landscape"

@@ -61,6 +61,26 @@
                 android:layout_height="wrap_content"
                 android:textColor="@color/muted"
                 android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/bannerEpg"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:maxWidth="700dp"
+                android:textColor="@color/text"
+                android:textSize="15sp"
+                android:visibility="gone" />
+
+            <ProgressBar
+                android:id="@+id/bannerProgress"
+                style="@android:style/Widget.Material.ProgressBar.Horizontal"
+                android:layout_width="420dp"
+                android:layout_height="4dp"
+                android:layout_marginTop="6dp"
+                android:max="100"
+                android:progressTint="@color/accent"
+                android:visibility="gone" />
         </LinearLayout>
     </LinearLayout>
 
