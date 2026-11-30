@@ -190,7 +190,7 @@ public final class Adapters {
                 h.sub.setText(it.group);
                 boolean on = it.url.equals(playingUrl);
                 h.live.setVisibility(on ? View.VISIBLE : View.GONE);
-                h.name.setTextColor(h.itemView.getResources().getColor(on ? R.color.accent : R.color.text, null));
+                h.name.setTextColor(androidx.core.content.ContextCompat.getColor(h.itemView.getContext(), on ? R.color.accent : R.color.text));
                 Images.load(h.logo, it.logo, 168);
             }
         }
@@ -221,9 +221,12 @@ public final class Adapters {
                 });
                 // odaktaki afiş hafifçe büyüsün
                 v.setOnFocusChangeListener((view, has) -> {
-                    float s = has ? (posters ? 1.06f : 1.015f) : 1f;
-                    view.animate().scaleX(s).scaleY(s).setDuration(120).start();
-                    view.setElevation(has ? 8f : 0f);
+                    // yalnızca afişler büyür; satırlarda büyütme ekranda iz bırakabiliyor
+                    if (posters) {
+                        float s = has ? 1.06f : 1f;
+                        view.animate().scaleX(s).scaleY(s).setDuration(120).start();
+                        view.setElevation(has ? 8f : 0f);
+                    }
                     if (has && getBindingAdapterPosition() >= 0) onFocus.pick(getBindingAdapterPosition());
                 });
             }

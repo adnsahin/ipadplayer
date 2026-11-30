@@ -54,6 +54,11 @@ public class PlayerActivity extends Activity {
     private boolean everPlayed, triedOther;
     private long readySince;
     private final StringBuilder digits = new StringBuilder();
+    private boolean okLong, okDown;
+    private View zap;
+    private TextView zapTitle;
+    private androidx.recyclerview.widget.RecyclerView zapList;
+    private Adapters.ItemAdapter zapAdapter;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -79,6 +84,16 @@ public class PlayerActivity extends Activity {
         bannerProgress = findViewById(R.id.bannerProgress);
         bannerLogo = findViewById(R.id.bannerLogo);
         message = findViewById(R.id.message);
+        zap = findViewById(R.id.zap);
+        zapTitle = findViewById(R.id.zapTitle);
+        zapList = findViewById(R.id.zapList);
+        zapList.setLayoutManager(new androidx.recyclerview.widget.LinearLayoutManager(this));
+        zapList.setItemAnimator(null);
+        zapAdapter = new Adapters.ItemAdapter(store, pos -> {
+            hideZap();
+            if (pos != index) play(pos);
+        }, pos -> { }, pos -> { });
+        zapList.setAdapter(zapAdapter);
 
         player = PlayerFactory.create(this, store, false);
         player.addListener(listener);
@@ -333,11 +348,55 @@ public class PlayerActivity extends Activity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         int k = e.getKeyCode();
-        if (e.getAction() == KeyEvent.ACTION_DOWN && (k == KeyEvent.KEYCODE_MENU || k == KeyEvent.KEYCODE_SETTINGS)) {
+        boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+
+        // kanal listesi açıkken tuşlar listede gezinir
+        if (zap.getVisibility() == View.VISIBLE) {
+            okDown = false;   // listede verilen OK, liste kapanınca tekrar işlenmesin
+            ui.removeCallbacks(hideZapRun);
+            ui.postDelayed(hideZapRun, 10000);
+            if (down && (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                hideZap();
+                return true;
+            }
+            if (k == KeyEvent.KEYCODE_BACK) return true;
+            return super.dispatchKeyEvent(e);
+        }
+
+        if (down && (k == KeyEvent.KEYCODE_MENU || k == KeyEvent.KEYCODE_SETTINGS || k == KeyEvent.KEYCODE_PROG_RED)) {
             showMenu();
             return true;
         }
-        if (isLive() && e.getAction() == KeyEvent.ACTION_DOWN) {
+        // Menü tuşu olmayan kumandalar (ör. Google TV kumandası): OK'e uzun basınca menü.
+        // Menü tuş bırakılınca açılır; basılıyken açılan pencere odağı alamayabiliyor.
+        if (Remote.isOk(k)) {
+            if (down) {
+                if (e.getRepeatCount() == 0) {
+                    okDown = true;
+                    okLong = false;
+                } else {
+                    okLong = true;
+                }
+                if (isLive()) return true;
+                if (okLong) return true;
+            } else {
+                boolean mine = okDown;   // başka bir ekranda başlamış basışın bırakılması sayılmaz
+                okDown = false;
+                if (okLong) {
+                    okLong = false;
+                    if (mine) showMenu();
+                    return true;
+                }
+                if (isLive()) {
+                    if (mine) {
+                        if (banner.getVisibility() == View.VISIBLE) showZap();   // bilgi açıkken ikinci OK kanal listesini açar
+                        else showBanner();
+                    }
+                    return true;
+                }
+            }
+        }
+        if (isLive() && down) {
             if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_CHANNEL_UP) {
                 play(index - 1 + (k == KeyEvent.KEYCODE_CHANNEL_UP ? 2 : 0));
                 return true;
@@ -346,13 +405,24 @@ public class PlayerActivity extends Activity {
                 play(index + 1 - (k == KeyEvent.KEYCODE_CHANNEL_DOWN ? 2 : 0));
                 return true;
             }
-            if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_INFO) {
-                if (banner.getVisibility() == View.VISIBLE) showMenu();   // bilgi açıkken ikinci OK menüyü açar
-                else showBanner();
+            if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                showZap();
+                return true;
+            }
+            if (k == KeyEvent.KEYCODE_INFO) {
+                showBanner();
                 return true;
             }
             if (k == KeyEvent.KEYCODE_GUIDE) {
                 dayEpg();
+                return true;
+            }
+            if (k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || k == KeyEvent.KEYCODE_MEDIA_PLAY || k == KeyEvent.KEYCODE_MEDIA_PAUSE) {
+                boolean play = k == KeyEvent.KEYCODE_MEDIA_PLAY || (k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && !player.getPlayWhenReady());
+                player.setPlayWhenReady(play);
+                if (play && player.getPlaybackState() == Player.STATE_IDLE) start(liveUrlNow());
+                if (play) hideMessage();
+                else showMessage("⏸  Duraklatıldı");
                 return true;
             }
             if (k >= KeyEvent.KEYCODE_0 && k <= KeyEvent.KEYCODE_9) {
@@ -372,6 +442,32 @@ public class PlayerActivity extends Activity {
         // film/bölüm: tuşlar oynatıcı kontrollerine (ileri/geri sarma, duraklat)
         return view.dispatchKeyEvent(e) || super.dispatchKeyEvent(e);
     }
+
+    // ------------------------------------------------------------------ kanal listesi (zap)
+
+    private void showZap() {
+        if (!isLive()) return;
+        banner.setVisibility(View.GONE);
+        zapTitle.setText(Session.title.isEmpty() ? "Kanallar" : Session.title);
+        zapAdapter.set(list, false, 0);
+        zapAdapter.setPlaying(current.url);
+        zap.setVisibility(View.VISIBLE);
+        ((androidx.recyclerview.widget.LinearLayoutManager) zapList.getLayoutManager()).scrollToPositionWithOffset(index, 200);
+        zapList.post(() -> {
+            View v = zapList.getLayoutManager().findViewByPosition(index);
+            if (v != null) v.requestFocus();
+            else zapList.requestFocus();
+        });
+        ui.removeCallbacks(hideZapRun);
+        ui.postDelayed(hideZapRun, 10000);
+    }
+
+    private void hideZap() {
+        zap.setVisibility(View.GONE);
+        ui.removeCallbacks(hideZapRun);
+    }
+
+    private final Runnable hideZapRun = this::hideZap;
 
     private final Runnable jumpToDigits = () -> {
         int n;

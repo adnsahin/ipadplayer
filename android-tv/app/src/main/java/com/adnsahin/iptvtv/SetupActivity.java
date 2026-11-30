@@ -55,6 +55,7 @@ public class SetupActivity extends Activity {
         pass.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
         m3u.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
         pass.setOnEditorActionListener(done);
+        Remote.dpadExit(name, server, user, pass, m3u);
         m3u.setOnEditorActionListener(done);
         setTab(xt);
         (xt ? server : m3u).requestFocus();

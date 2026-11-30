@@ -33,7 +33,7 @@ public class MainActivity extends Activity {
     static final int FAV = 9;
     private static final String ALL = "Tümü", RECENT = "🕘  Son izlenenler", BACK = "◀  Tüm diziler";
     private static final String CONTINUE = "▶  İzlemeye devam", POPULAR = "🔥  Popüler", NEW = "🆕  Yeni eklenenler";
-    static final int DIALOG_THEME = android.R.style.Theme_DeviceDefault_Dialog_Alert;
+    static final int DIALOG_THEME = android.R.style.Theme_Material_Dialog_Alert;
 
     private Store store;
     private Repo repo;
@@ -122,11 +122,12 @@ public class MainActivity extends Activity {
                 });
         catList.setAdapter(catAdapter);
 
-        itemAdapter = new Adapters.ItemAdapter(store, this::openItem, this::itemMenu, this::itemFocused);
+        itemAdapter = new Adapters.ItemAdapter(store, this::openItem, this::onItemLong, this::itemFocused);
         itemList.setAdapter(itemAdapter);
         itemList.setItemAnimator(null);
         itemList.setHasFixedSize(true);
 
+        Remote.dpadExit(search);
         search.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {
             }
@@ -545,6 +546,43 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ menüler
 
+    // Kumandada OK'e uzun basınca menü, tuş bırakılınca açılır (basılıyken açılan pencere odağı alamayabiliyor)
+    private boolean okHeld;
+    private int pendingMenu = -1;
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        if (Remote.isOk(e.getKeyCode())) {
+            View f = getCurrentFocus();
+            boolean onItem = f != null && f.getParent() == itemList;
+            if (e.getAction() == KeyEvent.ACTION_DOWN) {
+                if (e.getRepeatCount() == 0) {
+                    okHeld = true;
+                    pendingMenu = -1;
+                } else {
+                    // tuş basılı tutuluyor: uzun basma (kumandalar tekrar olayı gönderir)
+                    if (onItem && pendingMenu < 0) pendingMenu = itemList.getChildAdapterPosition(f);
+                    return true;
+                }
+            } else if (e.getAction() == KeyEvent.ACTION_UP) {
+                okHeld = false;
+                if (pendingMenu >= 0) {
+                    int p = pendingMenu;
+                    pendingMenu = -1;
+                    if (f != null) f.setPressed(false);   // tıklama sayılmasın
+                    itemMenu(p);
+                    return true;
+                }
+            }
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
+    private void onItemLong(int pos) {
+        if (okHeld) pendingMenu = pos;   // kumanda: tuş bırakılınca aç
+        else itemMenu(pos);              // dokunmatik: hemen aç
+    }
+
     /** Menü tuşu / uzun basma: favori, yayın akışı, tam ekran. */
     private void itemMenu(int pos) {
         List<Item> items = itemAdapter.items();
@@ -603,7 +641,8 @@ public class MainActivity extends Activity {
     public boolean onKeyDown(int keyCode, KeyEvent e) {
         View f = getCurrentFocus();
         boolean onItem = f != null && f.getParent() == itemList;
-        if ((keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_INFO || keyCode == KeyEvent.KEYCODE_GUIDE) && onItem) {
+        if ((keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_INFO || keyCode == KeyEvent.KEYCODE_GUIDE
+                || keyCode == KeyEvent.KEYCODE_PROG_RED || keyCode == KeyEvent.KEYCODE_BOOKMARK) && onItem) {
             itemMenu(itemList.getChildAdapterPosition(f));
             return true;
         }
