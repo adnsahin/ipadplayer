@@ -29,16 +29,21 @@ public final class PlayerFactory {
                 .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ALLOW_NON_IDR_KEYFRAMES
                         | DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS);
         // Ön bellek ayarı: takılan yayınlarda büyütmek akıcılığı artırır, açılışı biraz geciktirir
+        // Canlı TS yayını sunucudan gerçek zamanlı akar; oynatma başladıktan sonra tampon pek büyümez.
+        // Bu yüzden başlamadan ve özellikle bir takılmadan sonra yeterince biriktirmek duraksamayı azaltır.
         int level = preview ? 0 : store.getInt(Store.BUFFER, 1);
-        int min = level == 0 ? 10000 : level == 1 ? 20000 : 40000;
-        int max = level == 0 ? 30000 : level == 1 ? 60000 : 120000;
-        int start = level == 2 ? 3500 : 2000;
+        int min = level == 0 ? 15000 : level == 1 ? 30000 : 50000;
+        int max = level == 0 ? 40000 : level == 1 ? 80000 : 150000;
+        int start = preview ? 1500 : level == 0 ? 2500 : level == 1 ? 4000 : 7000;
+        int rebuffer = preview ? 3000 : level == 0 ? 5000 : level == 1 ? 9000 : 15000;
         DefaultLoadControl load = new DefaultLoadControl.Builder()
-                .setBufferDurationsMs(min, max, start, start * 2)
+                .setBufferDurationsMs(min, max, start, rebuffer)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build();
         DefaultRenderersFactory renderers = new DefaultRenderersFactory(ctx)
-                .setEnableDecoderFallback(true);
+                .setEnableDecoderFallback(true)
+                // geç kalan karede sesi beklemek yerine akıcı devam et
+                .setAllowedVideoJoiningTimeMs(2000);
         ExoPlayer p = new ExoPlayer.Builder(ctx, renderers)
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(http, extractors))
                 .setLoadControl(load)
@@ -60,7 +65,9 @@ public final class PlayerFactory {
     public static MediaItem mediaItem(String url, boolean live) {
         MediaItem.Builder mi = new MediaItem.Builder().setUri(Uri.parse(url));
         if (url.contains(".m3u8")) mi.setMimeType(MimeTypes.APPLICATION_M3U8);
-        if (live) mi.setLiveConfiguration(new MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(8000).build());
+        // canlıda hız oynatma (0.97x-1.03x) kapalı: bazı TV kutularında sesi/görüntüyü tekletiyor
+        if (live) mi.setLiveConfiguration(new MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(10000)
+                .setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build());
         return mi.build();
     }
 }

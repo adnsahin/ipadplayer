@@ -73,6 +73,7 @@ public class SettingsActivity extends Activity {
         tiles.add(new Tile("⇅", "Canlı yayın sıralama", () -> LIVE_SORT[store.getInt(Store.LIVE_SORT, 0)], () -> cycle(Store.LIVE_SORT, 3)));
         tiles.add(new Tile("📡", "Canlı yayın biçimi", () -> store.getBool(Store.LIVE_HLS) ? "HLS (m3u8)" : "MPEG-TS (önerilen)", () -> toggle(Store.LIVE_HLS)));
         tiles.add(new Tile("⏳", "Ön bellek (takılmaya karşı)", () -> BUFFER[store.getInt(Store.BUFFER, 1)], () -> cycle(Store.BUFFER, 3)));
+        tiles.add(new Tile("🎞", "Kare hızını eşle (titremeye karşı)", () -> store.getBool(Store.AFR_OFF) ? "Kapalı" : "Açık (önerilen)", () -> toggle(Store.AFR_OFF)));
         tiles.add(new Tile("⛶", "Görüntü oranı", () -> ASPECT[store.getInt(Store.ASPECT, 0)], () -> cycle(Store.ASPECT, 3)));
         tiles.add(new Tile("▶", "Kanala tıklayınca", () -> store.getBool(Store.DIRECT) ? "Tam ekran" : "Önce önizleme", () -> toggle(Store.DIRECT)));
         tiles.add(new Tile("↗", "Harici oynatıcı (filmler)", () -> store.getBool(Store.EXTERNAL) ? "Açık (VLC, MX vb.)" : "Kapalı", () -> toggle(Store.EXTERNAL)));

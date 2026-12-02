@@ -152,6 +152,9 @@ public final class Store {
     public static final String VOD_SORT = "vod_sort";    // 0 numara, 1 eklenme, 2 puan, 3 A-Z, 4 Z-A
     public static final String EXTERNAL = "external";    // filmleri harici oynatıcıda aç
     public static final String SUB_SIZE = "sub_size";    // 0 küçük, 1 normal, 2 büyük
+    public static final String SUBS_OFF = "subs_off";    // altyazı kullanıcı tarafından kapatıldı
+    public static final String AFR_OFF = "afr_off";      // ekran yenileme hızını yayına eşleme kapalı
+    public static final String STATS = "stats";          // oynatıcıda yayın bilgisi göster
 
     // ---- kategori listeleri: gizli ve kilitli (ebeveyn kontrolü) ----
     private java.util.Set<String> stringSet(String key) {
