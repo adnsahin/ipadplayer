@@ -602,7 +602,21 @@ public class MainActivity extends Activity {
             if (k == KeyEvent.KEYCODE_DPAD_UP && cur != null && (cur.getParent() == catList || cur.getParent() == itemList)) {
                 View next = cur.focusSearch(View.FOCUS_UP);
                 if (next == null || next.getParent() != cur.getParent()) {
-                    tabs[mode].requestFocus();
+                    // filmlerde afişlerin üstünde sıralama düğmesi var
+                    if (cur.getParent() == itemList && vodHeader.getVisibility() == View.VISIBLE) sortBtn.requestFocus();
+                    else tabs[mode].requestFocus();
+                    return true;
+                }
+            }
+            if (k == KeyEvent.KEYCODE_DPAD_UP && cur == sortBtn) {
+                tabs[mode].requestFocus();
+                return true;
+            }
+            if (k == KeyEvent.KEYCODE_DPAD_DOWN && cur == sortBtn && itemAdapter.getItemCount() > 0) {
+                View first = itemList.getLayoutManager() != null ? itemList.getLayoutManager().findViewByPosition(
+                        ((LinearLayoutManager) itemList.getLayoutManager()).findFirstVisibleItemPosition()) : null;
+                if (first != null) {
+                    first.requestFocus();
                     return true;
                 }
             }
