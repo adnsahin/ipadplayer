@@ -148,6 +148,62 @@ public final class Store {
     public static final String ASPECT = "aspect";        // 0 sığdır, 1 doldur, 2 yakınlaştır
     public static final String DIRECT = "direct_play";   // kanala tıklayınca doğrudan tam ekran
 
+    public static final String LIVE_SORT = "live_sort";  // 0 sağlayıcı sırası, 1 A-Z, 2 Z-A
+    public static final String VOD_SORT = "vod_sort";    // 0 numara, 1 eklenme, 2 puan, 3 A-Z, 4 Z-A
+    public static final String EXTERNAL = "external";    // filmleri harici oynatıcıda aç
+    public static final String SUB_SIZE = "sub_size";    // 0 küçük, 1 normal, 2 büyük
+
+    // ---- kategori listeleri: gizli ve kilitli (ebeveyn kontrolü) ----
+    private java.util.Set<String> stringSet(String key) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        try {
+            JSONArray a = new JSONArray(p.getString(key, "[]"));
+            for (int i = 0; i < a.length(); i++) out.add(a.getString(i));
+        } catch (JSONException ignored) {
+        }
+        return out;
+    }
+
+    private void putStringSet(String key, java.util.Set<String> v) {
+        JSONArray a = new JSONArray();
+        for (String s : v) a.put(s);
+        p.edit().putString(key, a.toString()).apply();
+    }
+
+    /** Bölüm başına gizlenen kategoriler (mod: 0 canlı, 1 film, 2 dizi). */
+    public java.util.Set<String> hidden(int mode) {
+        return stringSet("hidden_" + mode);
+    }
+
+    public void setHidden(int mode, java.util.Set<String> cats) {
+        putStringSet("hidden_" + mode, cats);
+    }
+
+    /** PIN ile kilitlenen kategoriler. */
+    public java.util.Set<String> locked(int mode) {
+        return stringSet("locked_" + mode);
+    }
+
+    public void setLocked(int mode, java.util.Set<String> cats) {
+        putStringSet("locked_" + mode, cats);
+    }
+
+    public String pin() {
+        return p.getString("pin", "0000");
+    }
+
+    public void setPin(String pin) {
+        p.edit().putString("pin", pin).apply();
+    }
+
+    public void clearRecent() {
+        p.edit().remove("recent").apply();
+    }
+
+    public void clearPositions() {
+        pos.edit().clear().apply();
+    }
+
     public int getInt(String k, int def) {
         return p.getInt(k, def);
     }

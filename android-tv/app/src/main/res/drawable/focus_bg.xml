@@ -1,29 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Kumandayla gezinirken odaktaki öğe belirgin olsun -->
+<!-- Liste satırları: koyu yarı saydam kutu, odakta sarı çerçeve -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
         <shape>
-            <corners android:radius="10dp" />
+            <corners android:radius="4dp" />
             <solid android:color="@color/surface_hi" />
             <stroke android:width="3dp" android:color="@color/accent" />
         </shape>
     </item>
     <item android:state_selected="true">
         <shape>
-            <corners android:radius="10dp" />
-            <solid android:color="@color/accent_soft" />
+            <corners android:radius="4dp" />
+            <solid android:color="@color/surface_hi" />
         </shape>
     </item>
     <item android:state_pressed="true">
         <shape>
-            <corners android:radius="10dp" />
+            <corners android:radius="4dp" />
             <solid android:color="@color/surface_hi" />
         </shape>
     </item>
     <item>
         <shape>
-            <corners android:radius="10dp" />
-            <solid android:color="@android:color/transparent" />
+            <corners android:radius="4dp" />
+            <solid android:color="@color/surface" />
         </shape>
     </item>
 </selector>

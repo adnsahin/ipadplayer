@@ -16,7 +16,11 @@ public final class Item {
     public String seriesId = "";
     public String rating = "";
     public String streamId = "";   // Xtream kimliği (yayın akışı ve film bilgisi için)
-    public long added;             // eklenme zamanı (sn) — "Yeni eklenenler" sıralaması
+    public long added;             // eklenme zamanı (sn) — "Eklenenlere göre" sıralaması
+    public int archive;            // geriye dönük izleme (gün); 0 = yok
+    public int num;                // sağlayıcının kanal/film numarası
+    public String plot = "";       // bölüm konusu (yalnızca bellekte)
+    public String duration = "";   // bölüm süresi (yalnızca bellekte)
     public String search = "";     // arama için küçük harfli, Türkçe karakterden arındırılmış ad
 
     public float ratingValue() {
@@ -40,7 +44,7 @@ public final class Item {
         JSONObject o = new JSONObject();
         try {
             o.put("k", kind).put("n", name).put("l", logo).put("g", group)
-                    .put("u", url).put("e", ext).put("s", seriesId).put("i", streamId).put("r", rating);
+                    .put("u", url).put("e", ext).put("s", seriesId).put("i", streamId).put("r", rating).put("a", archive);
         } catch (JSONException ignored) {
         }
         return o;
@@ -57,6 +61,7 @@ public final class Item {
         it.seriesId = o.optString("s");
         it.streamId = o.optString("i");
         it.rating = o.optString("r");
+        it.archive = o.optInt("a");
         it.search = fold(it.name);
         return it;
     }

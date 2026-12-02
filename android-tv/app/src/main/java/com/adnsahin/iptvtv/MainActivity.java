@@ -12,6 +12,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -25,41 +26,47 @@ import androidx.recyclerview.widget.RecyclerView;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+/**
+ * Gözatma ekranı: üstte Ev / Canlı TV / Filmler / Diziler sekmeleri ve arama.
+ * Canlı TV: kategoriler | kanallar | önizleme + yayın akışı. Filmler/Diziler: kategoriler | sıralanabilir afişler.
+ */
 public class MainActivity extends Activity {
-    static final int FAV = 9;
-    private static final String ALL = "Tümü", RECENT = "🕘  Son izlenenler", BACK = "◀  Tüm diziler";
-    private static final String CONTINUE = "▶  İzlemeye devam", POPULAR = "🔥  Popüler", NEW = "🆕  Yeni eklenenler";
     static final int DIALOG_THEME = android.R.style.Theme_Material_Dialog_Alert;
+    private static final String ALL = "Tümü", RECENT = "Son izlenenler", FAVS = "Favoriler", CONTINUE = "İzlemeye devam et";
+    private static final String[] VOD_SORTS = {"Numaraya göre", "Eklenenlere göre", "Puana göre", "A-Z sırala", "Z-A sırala"};
+    /** Bu oturumda PIN ile açılan kategoriler (uygulama kapanınca yeniden sorulur). */
+    static final Set<String> UNLOCKED = new HashSet<>();
 
     private Store store;
     private Repo repo;
-    private String accountStamp = "";
+    private String stamp = "", dataStamp = "";
 
     private int mode = Item.LIVE;
-    private final Map<Integer, Repo.Catalog> catalogs = new HashMap<>();
-    private final Map<Integer, String> lastCat = new HashMap<>();
-    private Repo.Catalog shown;              // şu an listelenen katalog (bölüm modunda dizinin bölümleri)
+    private static final Map<String, Repo.Catalog> CATALOGS = new HashMap<>();   // hesap+bölüm -> katalog
+    private Repo.Catalog shown;
     private final List<String> catNames = new ArrayList<>();
+    private final Map<Integer, String> lastCat = new HashMap<>();
     private String currentCat = ALL;
-    private Item openShow;                   // bölümleri açık dizi
     private int loadToken;
 
-    private TextView title, count, status, navAccount;
+    private TextView status, count, sortBtn;
+    private View vodHeader;
     private EditText search;
     private RecyclerView catList, itemList;
     private Adapters.CatAdapter catAdapter;
     private Adapters.ItemAdapter itemAdapter;
-    private final TextView[] nav = new TextView[4];
+    private TextView[] tabs;
 
-    // önizleme paneli
+    // önizleme paneli (Canlı TV)
     private View preview;
     private PlayerView pvPlayer;
     private ImageView pvLogo;
-    private TextView pvName, pvNow, pvNowTime, pvNext, pvNowLabel;
+    private TextView pvName, pvNow, pvNext, btnFav;
     private ProgressBar pvProgress;
     private ExoPlayer previewPlayer;
     private Item focused, previewing;
@@ -72,60 +79,66 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         setContentView(R.layout.activity_main);
         store = new Store(this);
+        mode = getIntent().getIntExtra("mode", Item.LIVE);
 
-        title = findViewById(R.id.title);
-        count = findViewById(R.id.count);
         status = findViewById(R.id.status);
+        count = findViewById(R.id.count);
+        sortBtn = findViewById(R.id.sortBtn);
+        vodHeader = findViewById(R.id.vodHeader);
         search = findViewById(R.id.search);
         catList = findViewById(R.id.catList);
         itemList = findViewById(R.id.itemList);
-        navAccount = findViewById(R.id.navAccount);
         preview = findViewById(R.id.preview);
         pvPlayer = findViewById(R.id.pvPlayer);
         pvLogo = findViewById(R.id.pvLogo);
         pvName = findViewById(R.id.pvName);
         pvNow = findViewById(R.id.pvNow);
-        pvNowTime = findViewById(R.id.pvNowTime);
         pvNext = findViewById(R.id.pvNext);
-        pvNowLabel = findViewById(R.id.pvNowLabel);
         pvProgress = findViewById(R.id.pvProgress);
+        btnFav = findViewById(R.id.btnFav);
 
-        nav[0] = findViewById(R.id.navLive);
-        nav[1] = findViewById(R.id.navVod);
-        nav[2] = findViewById(R.id.navSeries);
-        nav[3] = findViewById(R.id.navFav);
-        int[] modes = {Item.LIVE, Item.VOD, Item.SERIES, FAV};
-        for (int i = 0; i < 4; i++) {
-            final int m = modes[i];
-            nav[i].setOnClickListener(v -> setMode(m));
-        }
-        findViewById(R.id.navSearch).setOnClickListener(v -> {
-            search.requestFocus();
-            android.view.inputmethod.InputMethodManager im =
-                    (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-            if (im != null) im.showSoftInput(search, 0);
+        tabs = new TextView[]{findViewById(R.id.tabLive), findViewById(R.id.tabVod), findViewById(R.id.tabSeries)};
+        findViewById(R.id.tabHome).setOnClickListener(v -> finish());
+        tabs[0].setOnClickListener(v -> switchTab(Item.LIVE));
+        tabs[1].setOnClickListener(v -> switchTab(Item.VOD));
+        tabs[2].setOnClickListener(v -> switchTab(Item.SERIES));
+        sortBtn.setOnClickListener(v -> sortDialog());
+
+        findViewById(R.id.btnCatchup).setOnClickListener(v -> {
+            Item ch = previewing != null ? previewing : focused;
+            if (ch == null) return;
+            if (ch.archive <= 0) Toast.makeText(this, "Bu kanalda geriye dönük izleme yok.", Toast.LENGTH_SHORT).show();
+            else Dialogs.guide(this, repo, ch, true);
         });
-        findViewById(R.id.navSettings).setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
-        navAccount.setOnClickListener(v -> accountDialog());
+        btnFav.setOnClickListener(v -> {
+            Item ch = previewing != null ? previewing : focused;
+            if (ch == null) return;
+            boolean added = store.toggleFav(ch);
+            Toast.makeText(this, added ? "★ Favorilere eklendi" : "Favorilerden çıkarıldı", Toast.LENGTH_SHORT).show();
+            updateFavButton(ch);
+            itemAdapter.refresh();
+        });
+        findViewById(R.id.btnGuide).setOnClickListener(v -> {
+            Item ch = previewing != null ? previewing : focused;
+            if (ch != null) Dialogs.guide(this, repo, ch, false);
+        });
 
         catList.setLayoutManager(new LinearLayoutManager(this));
         catAdapter = new Adapters.CatAdapter(
                 i -> {   // odak değişince kısa bir gecikmeyle içerik güncellenir
                     if (pendingCat != null) ui.removeCallbacks(pendingCat);
-                    pendingCat = () -> pickCat(i);
-                    ui.postDelayed(pendingCat, 280);
+                    pendingCat = () -> pickCat(i, false);
+                    ui.postDelayed(pendingCat, 300);
                 },
                 i -> {
                     if (pendingCat != null) ui.removeCallbacks(pendingCat);
-                    pickCat(i);
-                    focusFirstItem();
+                    pickCat(i, true);
                 });
         catList.setAdapter(catAdapter);
 
         itemAdapter = new Adapters.ItemAdapter(store, this::openItem, this::onItemLong, this::itemFocused);
         itemList.setAdapter(itemAdapter);
         itemList.setItemAnimator(null);
-        itemList.setHasFixedSize(true);
 
         Remote.dpadExit(search);
         search.addTextChangedListener(new TextWatcher() {
@@ -149,23 +162,33 @@ public class MainActivity extends Activity {
         super.onResume();
         Store.Account acc = store.account();
         if (acc == null) {
-            startActivity(new Intent(this, SetupActivity.class));
+            finish();
             return;
         }
-        String stamp = acc.id + acc.type + acc.server + acc.user + acc.pass + acc.m3u + store.getBool(Store.LIVE_HLS) + store.getInt("reload", 0);
-        if (!stamp.equals(accountStamp)) {   // ilk açılış, hesap değişti ya da ayar değişti
-            boolean first = accountStamp.isEmpty();
-            accountStamp = stamp;
+        // veri değişti (hesap, yayın biçimi, yenileme) -> listeler yeniden yüklenir
+        String data = acc.id + acc.server + acc.user + acc.pass + acc.m3u + store.getBool(Store.LIVE_HLS) + store.getInt("reload", 0);
+        // görünüm değişti (sıralama, gizli/kilitli kategoriler) -> yalnızca yeniden çizilir
+        StringBuilder view = new StringBuilder(data).append(store.getInt(Store.LIVE_SORT, 0));
+        for (int m = 0; m < 3; m++) view.append(store.hidden(m)).append(store.locked(m));
+        if (!data.equals(dataStamp)) {
+            if (!dataStamp.isEmpty() || store.getInt("reload", 0) != lastReload) CATALOGS.clear();
+            lastReload = store.getInt("reload", 0);
+            dataStamp = data;
+            stamp = view.toString();
             repo = new Repo(this, acc);
-            catalogs.clear();
-            navAccount.setText("👤  " + acc.label() + "  ▾");
-            setMode(Item.LIVE);
-            if (first) nav[0].requestFocus();
+            setMode(mode);
+            catList.post(() -> catList.requestFocus());
+        } else if (!view.toString().equals(stamp)) {
+            stamp = view.toString();
+            setMode(mode);
         } else if (shown != null) {
             itemAdapter.refresh();   // favori/izleme durumları güncellensin (odak korunur)
-            if (CONTINUE.equals(currentCat) || RECENT.equals(currentCat)) showItems();
+            itemList.post(this::restoreItemFocus);
+            if (CONTINUE.equals(currentCat) || RECENT.equals(currentCat) || FAVS.equals(currentCat)) showCatalog(shown);
         }
     }
+
+    private static int lastReload = -1;
 
     @Override
     protected void onStop() {
@@ -173,29 +196,69 @@ public class MainActivity extends Activity {
         stopPreview();
     }
 
-    // ------------------------------------------------------------------ bölüm seçimi
+    // ------------------------------------------------------------------ sekmeler
+
+    private void switchTab(int m) {
+        if (m != mode) setMode(m);
+        focusCategory();
+    }
+
+    /** Odağı seçili kategoriye taşı (liste henüz çizilmediyse çizilince). */
+    private void focusCategory() {
+        catList.postDelayed(() -> {
+            int sel = Math.max(0, catNames.indexOf(currentCat));
+            catList.scrollToPosition(sel);
+            catList.post(() -> {
+                View v = catList.getLayoutManager() != null ? catList.getLayoutManager().findViewByPosition(sel) : null;
+                if (v != null) v.requestFocus();
+                else catList.requestFocus();
+            });
+        }, 150);
+    }
+
+    /** Oynatıcıdan dönünce son odaklanan kanala/afişe dön. */
+    private int lastFocusPos = -1;
+
+    private void restoreItemFocus() {
+        if (lastFocusPos < 0 || lastFocusPos >= itemAdapter.getItemCount()) return;
+        View cur = getCurrentFocus();
+        if (cur != null && (cur.getParent() == itemList || cur.getParent() == catList)) return;
+        final int p = lastFocusPos;
+        itemList.scrollToPosition(p);
+        itemList.post(() -> {
+            View v = itemList.getLayoutManager() != null ? itemList.getLayoutManager().findViewByPosition(p) : null;
+            if (v != null) v.requestFocus();
+        });
+    }
 
     private void setMode(int m) {
         mode = m;
-        openShow = null;
         stopPreview();
-        search.setText("");
-        for (int i = 0; i < 4; i++) nav[i].setSelected(i == navIndex(m));
-        title.setText(m == Item.LIVE ? "Canlı TV" : m == Item.VOD ? "Filmler" : m == Item.SERIES ? "Diziler" : "Favoriler");
-        search.setHint(m == Item.LIVE ? "🔍  Kanal ara..." : m == Item.VOD ? "🔍  Film ara..." : m == Item.SERIES ? "🔍  Dizi ara..." : "🔍  Ara...");
-        preview.setVisibility(m == Item.LIVE ? View.VISIBLE : View.GONE);
         clearPreviewInfo();
+        search.setText("");
+        for (int i = 0; i < 3; i++) {
+            boolean on = i == m;
+            tabs[i].setTextColor(androidx.core.content.ContextCompat.getColor(this, on ? R.color.accent : R.color.text));
+        }
+        boolean live = m == Item.LIVE;
+        preview.setVisibility(live ? View.VISIBLE : View.GONE);
+        vodHeader.setVisibility(live ? View.GONE : View.VISIBLE);
+        // canlıda kanal listesi sabit genişlikte (sağda önizleme), filmlerde afişler tüm alanı kaplar
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) itemList.getLayoutParams();
+        float dp = getResources().getDisplayMetrics().density;
+        lp.width = live ? (int) (330 * dp) : 0;
+        lp.weight = live ? 0 : 1;
+        itemList.setLayoutParams(lp);
+        sortBtn.setText(VOD_SORTS[store.getInt(Store.VOD_SORT, 1)] + "  ▾");
 
-        if (m == FAV) {
-            showCatalog(favCatalog());
-            return;
-        }
-        Repo.Catalog c = catalogs.get(m);
-        if (c != null) {
-            showCatalog(c);
-            return;
-        }
-        load(m);
+        Repo.Catalog c = CATALOGS.get(key(m));
+        if (c != null) showCatalog(c);
+        else load(m);
+    }
+
+    private String key(int m) {
+        Store.Account a = store.account();
+        return (a != null ? a.id : "") + "/" + m;
     }
 
     private void load(int m) {
@@ -208,37 +271,15 @@ public class MainActivity extends Activity {
         repo.catalog(m, false, new Repo.Cb<Repo.Catalog>() {
             @Override
             public void ok(Repo.Catalog c) {
-                catalogs.put(m, c);
+                CATALOGS.put(key(m), c);
                 if (token == loadToken && mode == m) showCatalog(c);
             }
 
             @Override
             public void fail(String msg) {
-                if (token == loadToken && mode == m) setStatus(msg + "\n\nTekrar denemek için soldan bölümü yeniden seçin.");
+                if (token == loadToken && mode == m) setStatus(msg + "\n\nTekrar denemek için sekmeyi yeniden seçin.");
             }
         });
-    }
-
-    private int navIndex(int m) {
-        return m == Item.LIVE ? 0 : m == Item.VOD ? 1 : m == Item.SERIES ? 2 : 3;
-    }
-
-    private Repo.Catalog favCatalog() {
-        Repo.Catalog c = new Repo.Catalog();
-        String[] names = {"📺  Kanallar", "🎬  Filmler", "🎞  Diziler", "▶  Bölümler"};
-        for (Item f : store.favs()) {
-            Item copy = Item.fromJson(f.toJson());
-            copy.group = names[Math.max(0, Math.min(3, f.kind))];
-            List<Item> l = c.byCat.get(copy.group);   // computeIfAbsent API 24 ister
-            if (l == null) {
-                l = new ArrayList<>();
-                c.byCat.put(copy.group, l);
-            }
-            l.add(copy);
-            c.all.add(copy);
-        }
-        for (String n : names) if (c.byCat.containsKey(n)) c.cats.add(n);
-        return c;
     }
 
     // ------------------------------------------------------------------ kategoriler
@@ -247,28 +288,23 @@ public class MainActivity extends Activity {
         shown = c;
         catNames.clear();
         List<Adapters.Cat> cats = new ArrayList<>();
-        if (openShow != null) addCat(cats, BACK, -1);
+        Set<String> hidden = store.hidden(mode), locked = store.locked(mode);
+        if (mode == Item.LIVE) addCat(cats, RECENT, recentItems().size());
+        if (mode == Item.VOD) addCat(cats, CONTINUE, continueItems().size());
         addCat(cats, ALL, c.all.size());
-        if (openShow == null) {
-            if (mode == Item.LIVE && !store.recent().isEmpty()) addCat(cats, RECENT, -1);
-            if (mode == Item.VOD && !store.inProgress().isEmpty()) addCat(cats, CONTINUE, -1);
-            if (mode == Item.VOD || mode == Item.SERIES) {
-                addCat(cats, POPULAR, -1);
-                addCat(cats, NEW, -1);
-            }
-        }
+        addCat(cats, FAVS, favItems().size());
         for (String n : c.cats) {
             List<Item> l = c.byCat.get(n);
-            if (l != null) addCat(cats, n, l.size());
+            if (l == null || hidden.contains(n)) continue;
+            catNames.add(n);
+            cats.add(new Adapters.Cat((locked.contains(n) && !UNLOCKED.contains(mode + n) ? "🔒  " : "") + n, l.size()));
         }
-        // önceki seçili kategoriye dön; yoksa uygun bir başlangıç
-        String want = openShow != null ? ALL : lastCat.get(mode);
+        String want = lastCat.get(mode);
         int sel = want != null ? catNames.indexOf(want) : -1;
-        if (sel < 0) {
-            if (mode == Item.VOD || mode == Item.SERIES) sel = catNames.indexOf(catNames.contains(CONTINUE) ? CONTINUE : POPULAR);
-            else sel = Math.min(catNames.size() - 1, catNames.indexOf(ALL) + (mode == Item.LIVE && c.cats.size() > 1 ? 1 : 0));
-        }
+        if (sel < 0) sel = catNames.indexOf(ALL);
         if (sel < 0) sel = 0;
+        // kilitli kategori ilk açılışta seçili gelmesin
+        if (isLocked(catNames.get(sel))) sel = catNames.indexOf(ALL);
         catAdapter.set(cats, sel);
         currentCat = catNames.get(sel);
         catList.scrollToPosition(sel);
@@ -280,75 +316,114 @@ public class MainActivity extends Activity {
         cats.add(new Adapters.Cat(name, n));
     }
 
-    private void pickCat(int i) {
+    private boolean isLocked(String cat) {
+        return store.locked(mode).contains(cat) && !UNLOCKED.contains(mode + cat);
+    }
+
+    private void pickCat(int i, boolean clicked) {
         if (i < 0 || i >= catNames.size()) return;
         String n = catNames.get(i);
-        if (BACK.equals(n)) {
-            closeShow();
+        if (isLocked(n)) {
+            if (!clicked) return;   // kilitli kategori yalnızca OK ile, PIN sorularak açılır
+            Dialogs.pin(this, store, "🔒  " + n, () -> {
+                UNLOCKED.add(mode + n);
+                showCatalog(shown);
+                int idx = catNames.indexOf(n);
+                if (idx >= 0) pickCat(idx, true);
+            });
             return;
         }
-        if (n.equals(currentCat)) return;
-        currentCat = n;
-        if (openShow == null) lastCat.put(mode, n);
-        catAdapter.select(i);
-        if (search.length() > 0) search.setText("");
-        showItems();
+        if (!n.equals(currentCat)) {
+            currentCat = n;
+            lastCat.put(mode, n);
+            catAdapter.select(i);
+            if (search.length() > 0) search.setText("");
+            showItems();
+        }
+        if (clicked) focusFirstItem();
     }
 
     // ------------------------------------------------------------------ içerik
 
+    private List<Item> recentItems() {
+        List<Item> out = new ArrayList<>();
+        if (shown == null) return out;
+        Map<String, Item> byUrl = new HashMap<>();
+        for (Item it : shown.all) byUrl.put(it.url, it);
+        for (String u : store.recent()) if (byUrl.containsKey(u)) out.add(byUrl.get(u));
+        return out;
+    }
+
+    private List<Item> continueItems() {
+        List<Item> out = new ArrayList<>();
+        if (shown == null) return out;
+        Set<String> prog = store.inProgress();
+        for (Item it : shown.all) if (prog.contains(it.url)) out.add(it);
+        return out;
+    }
+
+    private List<Item> favItems() {
+        List<Item> out = new ArrayList<>();
+        for (Item f : store.favs()) if (f.kind == mode) out.add(f);
+        return out;
+    }
+
     private List<Item> itemsFor(String cat) {
-        List<Item> all = shown.all;
-        if (RECENT.equals(cat)) {
+        if (RECENT.equals(cat)) return recentItems();
+        if (CONTINUE.equals(cat)) return continueItems();
+        if (FAVS.equals(cat)) return favItems();
+        if (ALL.equals(cat)) {
+            // "Tümü" içinde gizli ve kilitli kategoriler görünmez
+            Set<String> skip = new HashSet<>(store.hidden(mode));
+            for (String l : store.locked(mode)) if (!UNLOCKED.contains(mode + l)) skip.add(l);
+            if (skip.isEmpty()) return shown.all;
             List<Item> out = new ArrayList<>();
-            Map<String, Item> byUrl = new HashMap<>();
-            for (Item it : all) byUrl.put(it.url, it);
-            for (String u : store.recent()) if (byUrl.containsKey(u)) out.add(byUrl.get(u));
+            for (Item it : shown.all) if (!skip.contains(it.group)) out.add(it);
             return out;
         }
-        if (CONTINUE.equals(cat)) {
-            Set<String> prog = store.inProgress();
-            List<Item> out = new ArrayList<>();
-            for (Item it : all) if (prog.contains(it.url)) out.add(it);
-            return out;
-        }
-        if (POPULAR.equals(cat) || NEW.equals(cat)) {
-            List<Item> out = new ArrayList<>(all);
-            if (POPULAR.equals(cat)) Collections.sort(out, (x, y) -> Float.compare(y.ratingValue(), x.ratingValue()));
-            else Collections.sort(out, (x, y) -> Long.compare(y.added, x.added));
-            return out.subList(0, Math.min(120, out.size()));
-        }
-        if (ALL.equals(cat)) return all;
         List<Item> l = shown.byCat.get(cat);
         return l != null ? l : new ArrayList<>();
+    }
+
+    private void sorted(List<Item> l) {
+        if (mode == Item.LIVE) {
+            int s = store.getInt(Store.LIVE_SORT, 0);
+            if (s == 1) Collections.sort(l, (x, y) -> x.search.compareTo(y.search));
+            else if (s == 2) Collections.sort(l, (x, y) -> y.search.compareTo(x.search));
+            return;
+        }
+        switch (store.getInt(Store.VOD_SORT, 1)) {
+            case 0: Collections.sort(l, (x, y) -> Integer.compare(x.num, y.num)); break;
+            case 1: Collections.sort(l, (x, y) -> Long.compare(y.added, x.added)); break;
+            case 2: Collections.sort(l, (x, y) -> Float.compare(y.ratingValue(), x.ratingValue())); break;
+            case 3: Collections.sort(l, (x, y) -> x.search.compareTo(y.search)); break;
+            default: Collections.sort(l, (x, y) -> y.search.compareTo(x.search)); break;
+        }
     }
 
     private void showItems() {
         if (shown == null) return;
         String q = Item.fold(search.getText().toString().trim());
-        List<Item> src = q.isEmpty() ? itemsFor(currentCat) : shown.all;   // arama tüm kategorilerde
-        List<Item> out;
-        if (q.isEmpty()) out = src;
-        else {
-            out = new ArrayList<>();
-            for (Item it : src) if (it.search.contains(q)) out.add(it);
-        }
+        List<Item> out = new ArrayList<>();
+        if (q.isEmpty()) out.addAll(itemsFor(currentCat));
+        else for (Item it : itemsFor(ALL)) if (it.search.contains(q)) out.add(it);   // arama tüm kategorilerde
+        boolean keepOrder = RECENT.equals(currentCat) || CONTINUE.equals(currentCat);
+        if (!keepOrder) sorted(out);
 
-        boolean posters = openShow == null && (mode == Item.VOD || mode == Item.SERIES
-                || (mode == FAV && (currentCat.contains("Filmler") || currentCat.contains("Diziler"))));
-        boolean ranked = q.isEmpty() && POPULAR.equals(currentCat);
+        boolean posters = mode != Item.LIVE;
+        itemAdapter.setShowGroup(!q.isEmpty() || ALL.equals(currentCat) || FAVS.equals(currentCat) || RECENT.equals(currentCat));
         if (posters) {
-            int w = itemList.getWidth() > 0 ? itemList.getWidth() : getResources().getDisplayMetrics().widthPixels / 2;
+            int w = itemList.getWidth() > 0 ? itemList.getWidth() : (int) (getResources().getDisplayMetrics().widthPixels * 0.7f);
             float dp = getResources().getDisplayMetrics().density;
-            int span = Math.max(3, (int) (w / (135 * dp)));
+            int span = Math.max(4, (int) (w / (128 * dp)));
             itemList.setLayoutManager(new GridLayoutManager(this, span));
-            itemAdapter.set(out, true, (int) (w / (float) span - 26 * dp), ranked);
+            itemAdapter.set(out, true, (int) (w / (float) span - 22 * dp), false);
         } else {
             itemList.setLayoutManager(new LinearLayoutManager(this));
             itemAdapter.set(out, false, 0, false);
         }
         itemList.scrollToPosition(0);
-        count.setText(out.isEmpty() ? "" : out.size() + (posters ? (mode == Item.SERIES ? " dizi" : " film") : openShow != null ? " bölüm" : " kanal"));
+        count.setText((q.isEmpty() ? currentCat : "Arama") + " (" + out.size() + ")");
         if (out.isEmpty()) setStatus(q.isEmpty() ? "Bu kategoride içerik yok." : "\"" + search.getText() + "\" için sonuç yok.");
         else setStatus(null);
     }
@@ -365,23 +440,30 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void sortDialog() {
+        new AlertDialog.Builder(this, DIALOG_THEME)
+                .setTitle("Sırala")
+                .setSingleChoiceItems(VOD_SORTS, store.getInt(Store.VOD_SORT, 1), (d, w) -> {
+                    store.setInt(Store.VOD_SORT, w);
+                    sortBtn.setText(VOD_SORTS[w] + "  ▾");
+                    d.dismiss();
+                    showItems();
+                })
+                .show();
+    }
+
     private void openItem(int pos) {
         List<Item> items = itemAdapter.items();
         if (pos >= items.size()) return;
         Item it = items.get(pos);
-        if (it.kind == Item.SERIES) {
-            openSeries(it);
-            return;
-        }
-        // canlı: önce önizle, ikinci OK tam ekran (ayarlardan değiştirilebilir)
-        if (it.kind == Item.LIVE && mode == Item.LIVE && !store.getBool(Store.DIRECT) && previewing != it) {
-            startPreview(it);
+        if (it.kind == Item.LIVE && !store.getBool(Store.DIRECT) && previewing != it) {
+            startPreview(it);   // önce önizle, ikinci OK tam ekran
             return;
         }
         Session.list = new ArrayList<>(items);
         Session.index = pos;
-        Session.title = openShow != null ? openShow.name : currentCat;
-        if (it.kind == Item.VOD) {
+        Session.title = search.length() > 0 ? "Arama" : currentCat;
+        if (it.kind == Item.VOD || it.kind == Item.SERIES) {
             startActivity(new Intent(this, DetailActivity.class));
             return;
         }
@@ -389,38 +471,10 @@ public class MainActivity extends Activity {
         startActivity(new Intent(this, PlayerActivity.class));
     }
 
-    private void openSeries(Item show) {
-        final int token = ++loadToken;
-        setStatus(show.name + " bölümleri yükleniyor...");
-        itemAdapter.set(new ArrayList<>(), false, 0, false);
-        repo.episodes(show, new Repo.Cb<Repo.Catalog>() {
-            @Override
-            public void ok(Repo.Catalog c) {
-                if (token != loadToken) return;
-                openShow = show;
-                title.setText(show.name);
-                showCatalog(c);
-                catList.post(() -> {
-                    View v = catList.getLayoutManager() != null ? catList.getLayoutManager().findViewByPosition(1) : null;
-                    if (v != null) v.requestFocus();
-                });
-            }
-
-            @Override
-            public void fail(String msg) {
-                if (token == loadToken) setStatus(msg);
-            }
-        });
-    }
-
-    private void closeShow() {
-        openShow = null;
-        setMode(mode);
-    }
-
     // ------------------------------------------------------------------ önizleme ve yayın akışı
 
     private void itemFocused(int pos) {
+        lastFocusPos = pos;
         if (mode != Item.LIVE || pos >= itemAdapter.items().size()) return;
         focused = itemAdapter.items().get(pos);
         if (previewing == null) {   // önizleme oynamıyorsa panel odaktaki kanalı gösterir
@@ -433,47 +487,46 @@ public class MainActivity extends Activity {
 
     private void clearPreviewInfo() {
         pvName.setText("");
-        pvNow.setText("Bir kanal seçin");
-        pvNowTime.setText("");
-        pvNext.setText("");
+        pvNow.setText("");
+        pvNext.setText("Bir kanal seçin");
         pvProgress.setVisibility(View.INVISIBLE);
-        pvNowLabel.setVisibility(View.INVISIBLE);
         pvLogo.setImageDrawable(null);
+    }
+
+    private void updateFavButton(Item ch) {
+        btnFav.setText(store.isFav(ch) ? "Favorilerden çıkar" : "Favorilere ekle");
     }
 
     private void showPreviewInfo(Item ch) {
         pvName.setText(ch.name);
-        Images.load(pvLogo, ch.logo, 280);
-        pvNow.setText("Yayın akışı yükleniyor...");
-        pvNowTime.setText("");
-        pvNext.setText("");
+        Images.load(pvLogo, ch.logo, 300);
+        pvNow.setText("");
+        pvNext.setText("Yayın akışı yükleniyor...");
         pvProgress.setVisibility(View.INVISIBLE);
-        pvNowLabel.setVisibility(View.INVISIBLE);
+        updateFavButton(ch);
         repo.shortEpg(ch, new Repo.Cb<List<Repo.Prog>>() {
             @Override
             public void ok(List<Repo.Prog> l) {
                 if (!sameChannelShown(ch)) return;
                 if (l.isEmpty()) {
-                    pvNow.setText("Yayın akışı bilgisi yok");
+                    pvNext.setText("Yayın akışı bilgisi yok");
                     return;
                 }
                 Repo.Prog now = l.get(0);
-                pvNowLabel.setVisibility(View.VISIBLE);
-                pvNow.setText(now.title);
-                pvNowTime.setText(now.time());
+                pvNow.setText(now.time().replace(" – ", " ~ ") + "   " + now.title);
                 pvProgress.setProgress(now.progress());
                 pvProgress.setVisibility(View.VISIBLE);
                 StringBuilder next = new StringBuilder();
-                for (int i = 1; i < l.size() && i <= 2; i++) {
+                for (int i = 1; i < l.size() && i <= 3; i++) {
                     if (next.length() > 0) next.append('\n');
-                    next.append(android.text.format.DateFormat.format("HH:mm", l.get(i).start)).append("  ").append(l.get(i).title);
+                    next.append(l.get(i).time().replace(" – ", " ~ ")).append("   ").append(l.get(i).title);
                 }
-                pvNext.setText(next.length() > 0 ? "Sıradaki\n" + next : "");
+                pvNext.setText(next);
             }
 
             @Override
             public void fail(String m) {
-                if (sameChannelShown(ch)) pvNow.setText("Yayın akışı alınamadı");
+                if (sameChannelShown(ch)) pvNext.setText("Yayın akışı alınamadı");
             }
         });
     }
@@ -499,7 +552,7 @@ public class MainActivity extends Activity {
 
     private void stopPreview() {
         previewing = null;
-        itemAdapter.setPlaying(null);
+        if (itemAdapter != null) itemAdapter.setPlaying(null);
         if (previewPlayer != null) {
             previewPlayer.release();
             previewPlayer = null;
@@ -508,50 +561,52 @@ public class MainActivity extends Activity {
         pvPlayer.setVisibility(View.INVISIBLE);
     }
 
-    private void showDayEpg(Item ch) {
-        Toast.makeText(this, "Yayın akışı yükleniyor...", Toast.LENGTH_SHORT).show();
-        repo.dayEpg(ch, new Repo.Cb<List<Repo.Prog>>() {
-            @Override
-            public void ok(List<Repo.Prog> l) {
-                String[] rows = new String[l.size()];
-                int now = 0;
-                for (int i = 0; i < l.size(); i++) {
-                    Repo.Prog p = l.get(i);
-                    if (p.isNow()) now = i;
-                    rows[i] = (p.isNow() ? "▶ " : "    ") + android.text.format.DateFormat.format("HH:mm", p.start) + "   " + p.title;
-                }
-                AlertDialog d = new AlertDialog.Builder(MainActivity.this, DIALOG_THEME)
-                        .setTitle(ch.name + " · Yayın akışı")
-                        .setItems(rows, (dlg, which) -> {
-                            Repo.Prog p = l.get(which);
-                            if (!p.desc.isEmpty()) {
-                                new AlertDialog.Builder(MainActivity.this, DIALOG_THEME)
-                                        .setTitle(p.title).setMessage(p.time() + "\n\n" + p.desc)
-                                        .setPositiveButton("Tamam", null).show();
-                            }
-                        })
-                        .setNegativeButton("Kapat", null)
-                        .create();
-                d.show();
-                final int sel = now;
-                d.getListView().post(() -> d.getListView().setSelection(sel));
-            }
+    // ------------------------------------------------------------------ menü ve tuşlar
 
-            @Override
-            public void fail(String m) {
-                Toast.makeText(MainActivity.this, m, Toast.LENGTH_LONG).show();
-            }
-        });
-    }
-
-    // ------------------------------------------------------------------ menüler
-
-    // Kumandada OK'e uzun basınca menü, tuş bırakılınca açılır (basılıyken açılan pencere odağı alamayabiliyor)
+    // OK'e uzun basınca menü, tuş bırakılınca açılır (basılıyken açılan pencere odağı alamayabiliyor)
     private boolean okHeld;
     private int pendingMenu = -1;
 
+    private boolean inTopBar(View f) {
+        if (f == null) return false;
+        if (f == search || f.getId() == R.id.tabHome) return true;
+        for (TextView t : tabs) if (f == t) return true;
+        return false;
+    }
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
+        View cur = getCurrentFocus();
+        if (e.getAction() == KeyEvent.ACTION_DOWN) {
+            int k = e.getKeyCode();
+            // üst çubuktan aşağı: seçili kategoriye
+            if (k == KeyEvent.KEYCODE_DPAD_DOWN && inTopBar(cur) && cur != search) {
+                focusCategory();
+                return true;
+            }
+            // kategorilerden sağa: doğrudan kanal/afiş listesine (sıralama düğmesine değil)
+            if (k == KeyEvent.KEYCODE_DPAD_RIGHT && cur != null && cur.getParent() == catList && itemAdapter.getItemCount() > 0) {
+                RecyclerView.LayoutManager lm = itemList.getLayoutManager();
+                View target = null;
+                if (lm instanceof LinearLayoutManager) {
+                    int first = ((LinearLayoutManager) lm).findFirstCompletelyVisibleItemPosition();
+                    if (first < 0) first = ((LinearLayoutManager) lm).findFirstVisibleItemPosition();
+                    if (first >= 0) target = lm.findViewByPosition(first);
+                }
+                if (target != null) {
+                    target.requestFocus();
+                    return true;
+                }
+            }
+            // listenin en üstünden yukarı: o anki sekmeye
+            if (k == KeyEvent.KEYCODE_DPAD_UP && cur != null && (cur.getParent() == catList || cur.getParent() == itemList)) {
+                View next = cur.focusSearch(View.FOCUS_UP);
+                if (next == null || next.getParent() != cur.getParent()) {
+                    tabs[mode].requestFocus();
+                    return true;
+                }
+            }
+        }
         if (Remote.isOk(e.getKeyCode())) {
             View f = getCurrentFocus();
             boolean onItem = f != null && f.getParent() == itemList;
@@ -560,7 +615,6 @@ public class MainActivity extends Activity {
                     okHeld = true;
                     pendingMenu = -1;
                 } else {
-                    // tuş basılı tutuluyor: uzun basma (kumandalar tekrar olayı gönderir)
                     if (onItem && pendingMenu < 0) pendingMenu = itemList.getChildAdapterPosition(f);
                     return true;
                 }
@@ -569,7 +623,7 @@ public class MainActivity extends Activity {
                 if (pendingMenu >= 0) {
                     int p = pendingMenu;
                     pendingMenu = -1;
-                    if (f != null) f.setPressed(false);   // tıklama sayılmasın
+                    if (f != null) f.setPressed(false);
                     itemMenu(p);
                     return true;
                 }
@@ -583,19 +637,26 @@ public class MainActivity extends Activity {
         else itemMenu(pos);              // dokunmatik: hemen aç
     }
 
-    /** Menü tuşu / uzun basma: favori, yayın akışı, tam ekran. */
     private void itemMenu(int pos) {
         List<Item> items = itemAdapter.items();
         if (pos >= items.size()) return;
         Item it = items.get(pos);
-        boolean fav = store.isFav(it);
         List<String> opts = new ArrayList<>();
         final List<Runnable> acts = new ArrayList<>();
-        opts.add(fav ? "★  Favorilerden çıkar" : "☆  Favorilere ekle");
-        acts.add(() -> toggleFav(pos));
-        if (it.kind == Item.LIVE && repo != null) {
+        opts.add(store.isFav(it) ? "★  Favorilerden çıkar" : "☆  Favorilere ekle");
+        acts.add(() -> {
+            boolean added = store.toggleFav(it);
+            Toast.makeText(this, added ? "★ Favorilere eklendi" : "Favorilerden çıkarıldı", Toast.LENGTH_SHORT).show();
+            if (FAVS.equals(currentCat)) showCatalog(shown);
+            else itemAdapter.notifyItemChanged(pos);
+        });
+        if (it.kind == Item.LIVE) {
             opts.add("📋  Yayın akışı");
-            acts.add(() -> showDayEpg(it));
+            acts.add(() -> Dialogs.guide(this, repo, it, false));
+            if (it.archive > 0) {
+                opts.add("⏪  Geriye dönük izle");
+                acts.add(() -> Dialogs.guide(this, repo, it, true));
+            }
             opts.add("⛶  Tam ekran izle");
             acts.add(() -> {
                 previewing = it;
@@ -608,42 +669,17 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    private void toggleFav(int pos) {
-        List<Item> items = itemAdapter.items();
-        if (pos >= items.size()) return;
-        boolean added = store.toggleFav(items.get(pos));
-        Toast.makeText(this, added ? "★ Favorilere eklendi" : "Favorilerden çıkarıldı", Toast.LENGTH_SHORT).show();
-        if (mode == FAV) setMode(FAV);
-        else itemAdapter.notifyItemChanged(pos);
-    }
-
-    private void accountDialog() {
-        final List<Store.Account> accs = store.accounts();
-        Store.Account active = store.account();
-        String[] rows = new String[accs.size() + 1];
-        for (int i = 0; i < accs.size(); i++) {
-            rows[i] = (active != null && accs.get(i).id.equals(active.id) ? "✓  " : "     ") + accs.get(i).label();
-        }
-        rows[accs.size()] = "➕  Yeni hesap ekle";
-        new AlertDialog.Builder(this, DIALOG_THEME)
-                .setTitle("Hesap seç")
-                .setItems(rows, (d, w) -> {
-                    if (w == accs.size()) startActivity(new Intent(this, SetupActivity.class));
-                    else {
-                        store.setActive(accs.get(w).id);
-                        onResume();
-                    }
-                })
-                .show();
-    }
-
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent e) {
         View f = getCurrentFocus();
         boolean onItem = f != null && f.getParent() == itemList;
-        if ((keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_INFO || keyCode == KeyEvent.KEYCODE_GUIDE
-                || keyCode == KeyEvent.KEYCODE_PROG_RED || keyCode == KeyEvent.KEYCODE_BOOKMARK) && onItem) {
+        if ((keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_INFO || keyCode == KeyEvent.KEYCODE_PROG_RED
+                || keyCode == KeyEvent.KEYCODE_BOOKMARK) && onItem) {
             itemMenu(itemList.getChildAdapterPosition(f));
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_GUIDE && onItem && mode == Item.LIVE) {
+            Dialogs.guide(this, repo, itemAdapter.items().get(itemList.getChildAdapterPosition(f)), false);
             return true;
         }
         if (keyCode == KeyEvent.KEYCODE_BACK) {
@@ -652,16 +688,16 @@ public class MainActivity extends Activity {
                 if (focused != null) showPreviewInfo(focused);
                 return true;
             }
-            if (openShow != null) {
-                closeShow();
-                return true;
-            }
             if (search.length() > 0) {
                 search.setText("");
                 return true;
             }
             if (onItem) {   // içerikten geri: kategorilere dön
-                catList.requestFocus();
+                focusCategory();
+                return true;
+            }
+            if (f != null && f.getParent() == catList) {   // kategorilerden geri: sekmelere
+                tabs[mode].requestFocus();
                 return true;
             }
         }

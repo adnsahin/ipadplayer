@@ -195,6 +195,25 @@ public final class Repo {
         }, cb);
     }
 
+    /** Hesap bilgisi (bitiş tarihi, bağlantı sayısı, durum). */
+    public void userInfo(Cb<JSONObject> cb) {
+        run(() -> {
+            JSONObject o = new JSONObject(get(api(null)));
+            JSONObject u = o.optJSONObject("user_info");
+            if (u == null || u.optInt("auth") != 1) throw new Exception("Hesap doğrulanamadı.");
+            return u;
+        }, cb);
+    }
+
+    /** Geriye dönük izleme (catch-up) adresi: sunucu saatine göre başlangıç ve dakika cinsinden süre. */
+    public String timeshiftUrl(Item ch, Prog p) {
+        long minutes = Math.max(1, (p.end - p.start) / 60000);
+        String start = p.startRaw.isEmpty()
+                ? android.text.format.DateFormat.format("yyyy-MM-dd:HH-mm", p.start).toString()
+                : p.startRaw.replace(' ', ':').substring(0, Math.min(16, p.startRaw.length())).replaceAll("(\\d{2}):(\\d{2})$", "$1-$2");
+        return acc.base() + "/timeshift/" + Uri.encode(acc.user) + "/" + Uri.encode(acc.pass) + "/" + minutes + "/" + start + "/" + ch.streamId + ".ts";
+    }
+
     public void catalog(int mode, boolean refresh, Cb<Catalog> cb) {
         run(() -> "m3u".equals(acc.type) ? m3uCatalog(mode, refresh) : xtCatalog(mode, refresh), cb);
     }
@@ -224,6 +243,8 @@ public final class Repo {
             if (it.rating.isEmpty() || "null".equals(it.rating)) it.rating = "";
             it.streamId = s.optString("stream_id");
             it.added = s.optLong("added", s.optLong("last_modified", 0));
+            it.num = s.optInt("num", i + 1);
+            if (s.optInt("tv_archive", 0) == 1) it.archive = Math.max(1, s.optInt("tv_archive_duration", 1));
             if (mode == Item.LIVE) {
                 it.logo = s.optString("stream_icon");
                 it.url = livePath + s.optString("stream_id") + ".ts";   // Android'de TS daha akıcı
@@ -278,6 +299,11 @@ public final class Repo {
                     it.name = e.optString("title", show.name + " " + (i + 1) + ". bölüm");
                     JSONObject info = e.optJSONObject("info");
                     it.logo = info != null && info.optString("movie_image").length() > 0 ? info.optString("movie_image") : show.logo;
+                    if (info != null) {
+                        it.plot = clean(info.optString("plot"));
+                        it.duration = clean(info.optString("duration"));
+                    }
+                    it.num = e.optInt("episode_num", i + 1);
                     it.group = "Sezon " + s;
                     it.search = Item.fold(it.name);
                     c.add(it);
@@ -291,8 +317,13 @@ public final class Repo {
     // ------------------------------------------------------------------ yayın akışı (EPG)
 
     public static final class Prog {
-        public String title = "", desc = "";
+        public String title = "", desc = "", startRaw = "";
         public long start, end;   // ms
+        public boolean archived;  // sunucuda kaydı var (geriye dönük izlenebilir)
+
+        public boolean isPast() {
+            return end <= System.currentTimeMillis();
+        }
 
         public boolean isNow() {
             long t = System.currentTimeMillis();
@@ -333,6 +364,8 @@ public final class Repo {
             p.desc = b64(e.optString("description"));
             p.start = e.optLong("start_timestamp") * 1000;
             p.end = e.optLong("stop_timestamp", e.optLong("end_timestamp")) * 1000;
+            p.startRaw = e.optString("start", "");
+            p.archived = e.optInt("has_archive", 0) == 1;
             if (p.start > 0 && p.end > p.start) out.add(p);
         }
         java.util.Collections.sort(out, (x, y) -> Long.compare(x.start, y.start));
@@ -371,9 +404,31 @@ public final class Repo {
             List<Prog> all = parseEpg(get(api("get_simple_data_table&stream_id=" + ch.streamId)));
             List<Prog> out = new ArrayList<>();
             long t = System.currentTimeMillis();
-            for (Prog p : all) if (p.end > t - 3 * 3600 * 1000L && p.start < t + 24 * 3600 * 1000L) out.add(p);
+            long back = ch.archive > 0 ? ch.archive * 24 * 3600 * 1000L : 3 * 3600 * 1000L;   // arşivli kanalda geçmiş günler de
+            for (Prog p : all) if (p.end > t - back && p.start < t + 24 * 3600 * 1000L) out.add(p);
             if (out.isEmpty()) throw new Exception("Bu kanal için yayın akışı bilgisi yok.");
             return out;
+        }, cb);
+    }
+
+    // ------------------------------------------------------------------ dizi bilgisi
+
+    public void seriesInfo(Item show, Cb<VodInfo> cb) {
+        run(() -> {
+            VodInfo v = new VodInfo();
+            JSONObject o = new JSONObject(get(api("get_series_info&series_id=" + Uri.encode(show.seriesId))));
+            JSONObject i = o.optJSONObject("info");
+            if (i == null) return v;
+            v.plot = clean(i.optString("plot"));
+            v.genre = clean(i.optString("genre"));
+            String rd = clean(i.optString("releaseDate", i.optString("release_date")));
+            v.year = rd.length() >= 4 ? rd.substring(0, 4) : "";
+            v.cast = clean(i.optString("cast"));
+            v.director = clean(i.optString("director"));
+            v.rating = clean(i.optString("rating"));
+            JSONArray bd = i.optJSONArray("backdrop_path");
+            if (bd != null && bd.length() > 0) v.backdrop = bd.optString(0);
+            return v;
         }, cb);
     }
 

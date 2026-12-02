@@ -45,7 +45,8 @@ public class PlayerActivity extends Activity {
     private Item current;
 
     private View banner;
-    private TextView bannerNum, bannerName, bannerSub, bannerEpg, message;
+    private TextView bannerNum, bannerName, bannerSub, bannerNow, bannerNext, bannerRes, message;
+    private View bannerEpg;
     private ProgressBar bannerProgress;
     private ImageView bannerLogo;
 
@@ -81,6 +82,9 @@ public class PlayerActivity extends Activity {
         bannerName = findViewById(R.id.bannerName);
         bannerSub = findViewById(R.id.bannerSub);
         bannerEpg = findViewById(R.id.bannerEpg);
+        bannerNow = findViewById(R.id.bannerNow);
+        bannerNext = findViewById(R.id.bannerNext);
+        bannerRes = findViewById(R.id.bannerRes);
         bannerProgress = findViewById(R.id.bannerProgress);
         bannerLogo = findViewById(R.id.bannerLogo);
         message = findViewById(R.id.message);
@@ -100,6 +104,10 @@ public class PlayerActivity extends Activity {
         view.setPlayer(player);
         view.setKeepScreenOn(true);
         view.setResizeMode(RESIZE[store.getInt(Store.ASPECT, 0)]);
+        if (view.getSubtitleView() != null) {   // ayarlardan altyazı boyutu
+            float[] sizes = {0.045f, 0.0533f, 0.07f};
+            view.getSubtitleView().setFractionalTextSize(sizes[Math.max(0, Math.min(2, store.getInt(Store.SUB_SIZE, 1)))]);
+        }
         play(index);
     }
 
@@ -173,6 +181,11 @@ public class PlayerActivity extends Activity {
         }
 
         @Override
+        public void onVideoSizeChanged(androidx.media3.common.VideoSize size) {
+            updateResolution();
+        }
+
+        @Override
         public void onPlayerError(PlaybackException e) {
             if (isLive()) {
                 // açılmadıysa aynı kanalı diğer biçimle (TS <-> HLS) dene
@@ -225,26 +238,27 @@ public class PlayerActivity extends Activity {
     // ------------------------------------------------------------------ ekran bilgileri
 
     private void showBanner() {
-        bannerNum.setText(isLive() ? String.valueOf(index + 1) : "");
-        bannerNum.setVisibility(isLive() ? View.VISIBLE : View.GONE);
+        boolean live = isLive();
+        bannerNum.setText(live ? String.valueOf(current.num > 0 ? current.num : index + 1) : "");
+        bannerNum.setVisibility(live ? View.VISIBLE : View.GONE);
         bannerName.setText(current.name);
-        bannerSub.setText(current.group + (Session.title.isEmpty() || Session.title.equals(current.group) ? "" : "  ·  " + Session.title));
-        Images.load(bannerLogo, current.logo, 180);
-        bannerEpg.setVisibility(View.GONE);
-        bannerProgress.setVisibility(View.GONE);
+        bannerSub.setText(live ? "" : current.group);
+        Images.load(bannerLogo, current.logo, 160);
+        updateResolution();
+        bannerEpg.setVisibility(View.INVISIBLE);
+        bannerProgress.setVisibility(live ? View.INVISIBLE : View.GONE);
         banner.setVisibility(View.VISIBLE);
         ui.removeCallbacks(hideBanner);
-        ui.postDelayed(hideBanner, 5000);
-        if (isLive() && repo != null) {
+        ui.postDelayed(hideBanner, 6000);
+        if (live && repo != null) {
             final Item ch = current;
             repo.shortEpg(ch, new Repo.Cb<List<Repo.Prog>>() {
                 @Override
                 public void ok(List<Repo.Prog> l) {
                     if (ch != current || l.isEmpty()) return;
                     Repo.Prog now = l.get(0);
-                    String txt = "▶ " + now.time() + "   " + now.title;
-                    if (l.size() > 1) txt += "\n   " + android.text.format.DateFormat.format("HH:mm", l.get(1).start) + "   " + l.get(1).title;
-                    bannerEpg.setText(txt);
+                    bannerNow.setText(android.text.format.DateFormat.format("HH:mm", now.start) + "   " + now.title);
+                    bannerNext.setText(l.size() > 1 ? android.text.format.DateFormat.format("HH:mm", l.get(1).start) + "   " + l.get(1).title : "");
                     bannerEpg.setVisibility(View.VISIBLE);
                     bannerProgress.setProgress(now.progress());
                     bannerProgress.setVisibility(View.VISIBLE);
@@ -255,6 +269,12 @@ public class PlayerActivity extends Activity {
                 }
             });
         }
+    }
+
+    /** Görüntü çözünürlüğü (örn. 1920x1080) logonun altında. */
+    private void updateResolution() {
+        androidx.media3.common.VideoSize v = player != null ? player.getVideoSize() : null;
+        bannerRes.setText(v != null && v.width > 0 ? v.width + "x" + v.height : "");
     }
 
     private final Runnable hideBanner = () -> banner.setVisibility(View.GONE);
@@ -288,12 +308,27 @@ public class PlayerActivity extends Activity {
         if (isLive()) {
             opts.add("📋  Yayın akışı");
             acts.add(this::dayEpg);
+            if (current.archive > 0) {
+                opts.add("⏪  Geriye dönük izle");
+                acts.add(() -> Dialogs.guide(this, repo, current, true));
+            }
             opts.add(store.isFav(current) ? "★  Favorilerden çıkar" : "☆  Favorilere ekle");
             acts.add(() -> Toast.makeText(this, store.toggleFav(current) ? "★ Favorilere eklendi" : "Favorilerden çıkarıldı",
                     Toast.LENGTH_SHORT).show());
             opts.add("⟳  Kanalı yeniden başlat");
             acts.add(() -> play(index));
         }
+        opts.add("↗  Harici oynatıcıda aç");
+        acts.add(() -> {
+            android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_VIEW)
+                    .setDataAndType(android.net.Uri.parse(isLive() ? liveUrlNow() : current.url), "video/*");
+            try {
+                player.pause();
+                startActivity(android.content.Intent.createChooser(i, "Oynatıcı seçin"));
+            } catch (Exception ex) {
+                Toast.makeText(this, "Harici oynatıcı bulunamadı", Toast.LENGTH_SHORT).show();
+            }
+        });
         new AlertDialog.Builder(this, MainActivity.DIALOG_THEME)
                 .setTitle(current.name)
                 .setItems(opts.toArray(new String[0]), (d, w) -> acts.get(w).run())
@@ -315,32 +350,7 @@ public class PlayerActivity extends Activity {
     }
 
     private void dayEpg() {
-        if (repo == null) return;
-        final Item ch = current;
-        repo.dayEpg(ch, new Repo.Cb<List<Repo.Prog>>() {
-            @Override
-            public void ok(List<Repo.Prog> l) {
-                String[] rows = new String[l.size()];
-                int now = 0;
-                for (int i = 0; i < l.size(); i++) {
-                    if (l.get(i).isNow()) now = i;
-                    rows[i] = (l.get(i).isNow() ? "▶ " : "    ") + android.text.format.DateFormat.format("HH:mm", l.get(i).start) + "   " + l.get(i).title;
-                }
-                AlertDialog d = new AlertDialog.Builder(PlayerActivity.this, MainActivity.DIALOG_THEME)
-                        .setTitle(ch.name + " · Yayın akışı")
-                        .setItems(rows, null)
-                        .setNegativeButton("Kapat", null)
-                        .create();
-                d.show();
-                final int sel = now;
-                d.getListView().post(() -> d.getListView().setSelection(sel));
-            }
-
-            @Override
-            public void fail(String m) {
-                Toast.makeText(PlayerActivity.this, m, Toast.LENGTH_LONG).show();
-            }
-        });
+        if (repo != null) Dialogs.guide(this, repo, current, false);
     }
 
     // ------------------------------------------------------------------ kumanda
@@ -355,7 +365,7 @@ public class PlayerActivity extends Activity {
             okDown = false;   // listede verilen OK, liste kapanınca tekrar işlenmesin
             ui.removeCallbacks(hideZapRun);
             ui.postDelayed(hideZapRun, 10000);
-            if (down && (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            if (down && k == KeyEvent.KEYCODE_BACK) {
                 hideZap();
                 return true;
             }
@@ -389,8 +399,7 @@ public class PlayerActivity extends Activity {
                 }
                 if (isLive()) {
                     if (mine) {
-                        if (banner.getVisibility() == View.VISIBLE) showZap();   // bilgi açıkken ikinci OK kanal listesini açar
-                        else showBanner();
+                        showZap();   // OK: kanal listesi
                     }
                     return true;
                 }
@@ -405,8 +414,12 @@ public class PlayerActivity extends Activity {
                 play(index + 1 - (k == KeyEvent.KEYCODE_CHANNEL_DOWN ? 2 : 0));
                 return true;
             }
-            if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                showZap();
+            if (k == KeyEvent.KEYCODE_DPAD_LEFT) {   // ◀ önceki kanal
+                play(index - 1);
+                return true;
+            }
+            if (k == KeyEvent.KEYCODE_DPAD_RIGHT) {   // sonraki kanal ▶
+                play(index + 1);
                 return true;
             }
             if (k == KeyEvent.KEYCODE_INFO) {
@@ -430,8 +443,8 @@ public class PlayerActivity extends Activity {
                 bannerNum.setText(digits);
                 bannerName.setText("Kanal numarası...");
                 bannerSub.setText("");
-                bannerEpg.setVisibility(View.GONE);
-                bannerProgress.setVisibility(View.GONE);
+                bannerEpg.setVisibility(View.INVISIBLE);
+                bannerProgress.setVisibility(View.INVISIBLE);
                 banner.setVisibility(View.VISIBLE);
                 ui.removeCallbacks(jumpToDigits);
                 ui.postDelayed(jumpToDigits, 1500);

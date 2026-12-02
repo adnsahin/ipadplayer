@@ -76,6 +76,10 @@ public final class Adapters {
             h.name.setText(c.name);
             h.count.setText(c.count >= 0 ? String.valueOf(c.count) : "");
             h.itemView.setSelected(i == selected);
+            // seçili kategori sarı yazılır
+            int color = androidx.core.content.ContextCompat.getColor(h.itemView.getContext(), i == selected ? R.color.accent : R.color.text);
+            h.name.setTextColor(color);
+            h.count.setTextColor(color);
         }
 
         final class H extends RecyclerView.ViewHolder {
@@ -101,7 +105,12 @@ public final class Adapters {
         private final List<Item> data = new ArrayList<>();
         private final Store store;
         private final OnPick onClick, onLong, onFocus;
-        private boolean posters, ranked;
+        private boolean posters, ranked, showGroup;
+
+        /** Arama sonuçlarında kanalın kategorisi de görünsün. */
+        public void setShowGroup(boolean v) {
+            showGroup = v;
+        }
         private int posterW;
         private String playingUrl;
 
@@ -178,7 +187,8 @@ public final class Adapters {
                 String badge = it.kind == Item.SERIES ? "DİZİ" : it.ext.isEmpty() ? "" : it.ext.toUpperCase();
                 h.badge.setText(badge);
                 h.badge.setVisibility(badge.isEmpty() ? View.GONE : View.VISIBLE);
-                h.sub.setText(it.ratingValue() <= 0 ? it.group : "★ " + it.rating + "  ·  " + it.group);
+                h.sub.setText(it.ratingValue() <= 0 ? it.group
+                        : "★ " + String.format(java.util.Locale.ROOT, "%.1f", it.ratingValue()) + "  ·  " + it.group);
                 h.rank.setVisibility(ranked && i < 10 ? View.VISIBLE : View.GONE);
                 h.rank.setText("#" + (i + 1));
                 long pos = it.url.isEmpty() ? 0 : store.position(it.url), dur = it.url.isEmpty() ? 0 : store.duration(it.url);
@@ -186,12 +196,14 @@ public final class Adapters {
                 if (dur > 0) h.progress.setProgress((int) (pos * 100 / dur));
                 Images.load(h.logo, it.logo, Math.max(posterW, 200));
             } else {
-                h.num.setText(String.valueOf(i + 1));
+                h.num.setText(String.valueOf(it.num > 0 ? it.num : i + 1));   // sağlayıcının kanal numarası
                 h.sub.setText(it.group);
+                h.sub.setVisibility(showGroup ? View.VISIBLE : View.GONE);
                 boolean on = it.url.equals(playingUrl);
-                h.live.setVisibility(on ? View.VISIBLE : View.GONE);
-                h.name.setTextColor(androidx.core.content.ContextCompat.getColor(h.itemView.getContext(), on ? R.color.accent : R.color.text));
-                Images.load(h.logo, it.logo, 168);
+                int color = androidx.core.content.ContextCompat.getColor(h.itemView.getContext(), on ? R.color.accent : R.color.text);
+                h.name.setTextColor(color);   // oynayan kanal sarı yazılır
+                h.num.setTextColor(color);
+                Images.load(h.logo, it.logo, 120);
             }
         }
 

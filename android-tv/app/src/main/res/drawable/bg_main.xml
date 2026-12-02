@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Koyu kırmızı zemin + sağ üstten ışık + çapraz parlak şerit -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape>
+            <gradient
+                android:angle="315"
+                android:centerColor="#5E0910"
+                android:endColor="#1A0204"
+                android:startColor="#8E1018" />
+        </shape>
+    </item>
+    <item>
+        <shape>
+            <gradient
+                android:centerX="0.85"
+                android:centerY="0.15"
+                android:endColor="#00000000"
+                android:gradientRadius="900"
+                android:startColor="#40FF4A4A"
+                android:type="radial" />
+        </shape>
+    </item>
+    <item android:top="-300dp" android:bottom="-300dp" android:left="200dp" android:right="-400dp">
+        <rotate android:fromDegrees="-28" android:pivotX="50%" android:pivotY="50%">
+            <shape>
+                <gradient
+                    android:angle="90"
+                    android:centerColor="#22FF6B6B"
+                    android:endColor="#00000000"
+                    android:startColor="#00000000" />
+            </shape>
+        </rotate>
+    </item>
+</layer-list>

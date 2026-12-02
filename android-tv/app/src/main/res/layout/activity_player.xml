@@ -11,90 +11,163 @@
         android:layout_height="match_parent"
         app:show_buffering="when_playing" />
 
-    <!-- Kanal değişince birkaç saniye görünen bilgi şeridi -->
+    <!-- Kanal değişince birkaç saniye görünen alt bilgi çubuğu -->
     <LinearLayout
         android:id="@+id/banner"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="top|start"
-        android:layout_margin="32dp"
-        android:background="@drawable/banner_bg"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:padding="16dp"
+        android:layout_gravity="bottom"
+        android:background="@drawable/bottom_scrim"
+        android:orientation="vertical"
+        android:paddingStart="40dp"
+        android:paddingTop="70dp"
+        android:paddingEnd="40dp"
+        android:paddingBottom="14dp"
         android:visibility="gone">
 
-        <TextView
-            android:id="@+id/bannerNum"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="16dp"
-            android:textColor="@color/accent"
-            android:textSize="34sp"
-            android:textStyle="bold" />
-
-        <ImageView
-            android:id="@+id/bannerLogo"
-            android:layout_width="90dp"
-            android:layout_height="56dp"
-            android:layout_marginEnd="16dp"
-            android:scaleType="fitCenter" />
-
         <LinearLayout
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical">
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_horizontal"
+                android:orientation="vertical">
+
+                <ImageView
+                    android:id="@+id/bannerLogo"
+                    android:layout_width="64dp"
+                    android:layout_height="64dp"
+                    android:background="@drawable/logo_box"
+                    android:padding="6dp"
+                    android:scaleType="fitCenter" />
+
+                <TextView
+                    android:id="@+id/bannerRes"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textColor="@android:color/white"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/bannerNum"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="18dp"
+                android:textColor="@android:color/white"
+                android:textSize="28sp" />
 
             <TextView
                 android:id="@+id/bannerName"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:maxWidth="700dp"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
                 android:singleLine="true"
-                android:textColor="@color/text"
-                android:textSize="24sp"
-                android:textStyle="bold" />
+                android:textColor="@android:color/white"
+                android:textSize="28sp" />
 
             <TextView
                 android:id="@+id/bannerSub"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
                 android:textColor="@color/muted"
+                android:textSize="15sp" />
+        </LinearLayout>
+
+        <!-- Şimdi (sol) ve sıradaki (sağ) program -->
+        <LinearLayout
+            android:id="@+id/bannerEpg"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/bannerNow"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:textColor="@android:color/white"
+                android:textSize="16sp" />
+
+            <TextView
+                android:id="@+id/bannerNext"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:gravity="end"
+                android:singleLine="true"
+                android:textColor="@android:color/white"
+                android:textSize="16sp" />
+        </LinearLayout>
+
+        <ProgressBar
+            android:id="@+id/bannerProgress"
+            style="@android:style/Widget.Material.ProgressBar.Horizontal"
+            android:layout_width="match_parent"
+            android:layout_height="5dp"
+            android:layout_marginTop="8dp"
+            android:max="100"
+            android:progressBackgroundTint="#FFFFFF"
+            android:progressTint="#1E88E5" />
+
+        <!-- Kumanda ipuçları -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="◀  Önceki kanal"
+                android:textColor="@android:color/white"
                 android:textSize="15sp" />
 
             <TextView
-                android:id="@+id/bannerEpg"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:maxWidth="700dp"
-                android:textColor="@color/text"
-                android:textSize="15sp"
-                android:visibility="gone" />
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="OK: kanal listesi · uzun OK: menü"
+                android:textColor="@color/muted"
+                android:textSize="13sp" />
 
-            <ProgressBar
-                android:id="@+id/bannerProgress"
-                style="@android:style/Widget.Material.ProgressBar.Horizontal"
-                android:layout_width="420dp"
-                android:layout_height="4dp"
-                android:layout_marginTop="6dp"
-                android:max="100"
-                android:progressTint="@color/accent"
-                android:visibility="gone" />
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="end"
+                android:text="Sonraki kanal  ▶"
+                android:textColor="@android:color/white"
+                android:textSize="15sp" />
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Canlı yayında sol/sağ tuşla açılan kanal listesi -->
+    <!-- OK ile açılan kanal listesi -->
     <LinearLayout
         android:id="@+id/zap"
         android:layout_width="420dp"
         android:layout_height="match_parent"
         android:layout_gravity="start"
-        android:background="#E60B0F14"
+        android:background="@drawable/zap_bg"
         android:orientation="vertical"
-        android:paddingStart="18dp"
-        android:paddingTop="24dp"
-        android:paddingEnd="18dp"
+        android:paddingStart="16dp"
+        android:paddingTop="22dp"
+        android:paddingEnd="16dp"
         android:visibility="gone">
 
         <TextView
@@ -104,8 +177,7 @@
             android:layout_marginBottom="12dp"
             android:singleLine="true"
             android:textColor="@color/accent"
-            android:textSize="18sp"
-            android:textStyle="bold" />
+            android:textSize="19sp" />
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/zapList"
